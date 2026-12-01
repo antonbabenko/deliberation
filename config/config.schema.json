@@ -68,12 +68,15 @@
         },
         "lmstudio": {
           "$ref": "#/$defs/lmstudioProvider"
+        },
+        "bedrock": {
+          "$ref": "#/$defs/bedrockProvider"
         }
       }
     },
     "models": {
       "type": "object",
-      "description": "Named model records, keyed by id (^[a-z0-9-]+$, excluding the reserved \"openrouter-default\"). Each record names its provider and model slug. Supported providers: openrouter, ollama, lmstudio.",
+      "description": "Named model records, keyed by id (^[a-z0-9-]+$, excluding the reserved \"openrouter-default\"). Each record names its provider and model slug. Supported providers: openrouter, ollama, lmstudio, bedrock.",
       "additionalProperties": false,
       "propertyNames": {
         "pattern": "^(?!openrouter-default$)[a-z0-9-]+$",
@@ -614,6 +617,33 @@
         }
       }
     },
+    "bedrockProvider": {
+      "type": "object",
+      "description": "Amazon Bedrock connection config (OpenAI-compatible Chat Completions endpoint, Bedrock API key auth).",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "false turns this provider off: fan-out tools (ask-all, consensus, expert tools) skip it, and every tool that would call it directly (ask-*, ask-one, a standalone bridge) returns errorKind \"disabled\" without a network call or CLI spawn. Read per call, so a config edit applies without a restart."
+        },
+        "apiKeyEnv": {
+          "type": "string",
+          "default": "AWS_BEARER_TOKEN_BEDROCK",
+          "description": "Env var holding the Bedrock API key (long-term, or a short-term key from aws-bedrock-token-generator)."
+        },
+        "apiBase": {
+          "type": "string",
+          "default": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+          "description": "Bedrock OpenAI-compatible base URL. Defaults to the bedrock-runtime endpoint in AWS_REGION (then AWS_DEFAULT_REGION, then us-east-1). Read once at server start, so a change needs a restart."
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Per-call wall-time ceiling in ms. Falls back to providers.defaults.timeout."
+        }
+      }
+    },
     "modelRecord": {
       "type": "object",
       "description": "A named model record. provider is required, and at least one of model or preset must be specified.",
@@ -639,9 +669,10 @@
           "enum": [
             "openrouter",
             "ollama",
-            "lmstudio"
+            "lmstudio",
+            "bedrock"
           ],
-          "description": "Transport for this record (supported: openrouter, ollama, lmstudio)."
+          "description": "Transport for this record (supported: openrouter, ollama, lmstudio, bedrock)."
         },
         "model": {
           "type": "string",

@@ -39,6 +39,7 @@ export function featureSections(): FeatureSection[] {
     ['Grok', 'xAI API', c(String(raw('providers.grok.apiKeyEnv')))],
     ['OpenRouter models', 'OpenRouter API. One key gives a built-in panel of three models from three vendors, all through one router', c(String(raw('providers.openrouter.apiKeyEnv')))],
     ['Local models', `Ollama or LM Studio on ${c('localhost')}`, 'no key by default'],
+    ['Amazon Bedrock', 'Bedrock OpenAI-compatible endpoint in your AWS account', c('AWS_BEARER_TOKEN_BEDROCK')],
   ]
 
   return [
@@ -99,6 +100,8 @@ ${tbl('Providers', ['Provider', 'How it connects', 'You need'], providers)}
 <pre><code>${esc(JSON.stringify({ models: { [exampleId]: exampleRecord } }, null, 2))}</code></pre>
 <h3 id="local">Local models</h3>
 <p>Ollama and LM Studio need no key by default. Each has its own block, ${c('providers.ollama')} (default ${d('providers.ollama.apiBase')}) and ${c('providers.lmstudio')} (default ${d('providers.lmstudio.apiBase')}). Declare a model with ${c('provider: "ollama"')} or ${c('provider: "lmstudio"')}.</p>
+<h3 id="bedrock">Amazon Bedrock</h3>
+<p>Set ${c('AWS_BEARER_TOKEN_BEDROCK')} to a Bedrock API key and declare a model with ${c('provider: "bedrock"')} and a Bedrock model or inference profile ID. ${c('providers.bedrock')} defaults to the bedrock-runtime endpoint in ${c('AWS_REGION')}.</p>
 <h3 id="gemini">Gemini: API key or agy</h3>
 <p>With ${c('GEMINI_API_KEY')} set, every advisory Gemini call goes to the Gemini API, model ${c('providers.gemini.apiModel')} (default ${d('providers.gemini.apiModel')}). Without a key, Gemini falls back to the Antigravity CLI ${c('agy')}. ${c('providers.gemini.transport')} (default ${d('providers.gemini.transport')}) pins the choice: ${c('auto')}, ${c('api')} or ${c('agy')}.</p>
 <p class="warn">Before choosing ${c('agy')}, read the Antigravity terms, section 6. They list using third-party software to access the service as a breach that may be grounds for suspension. Deliberation drives ${c('agy')} as third-party software. An API key avoids that.</p>
