@@ -164,6 +164,13 @@ async function checkProviders(providers, config, ctx, out) {
   if (geminiUsesAgy(byName.get("gemini"), config, !unhealthy.has("gemini"))) {
     out.push({ check: "gemini-agy-terms", status: "warn", message: AGY_TERMS_WARNING });
   }
+  const bedrockRecords = ((config.openrouter && config.openrouter.models) || []).filter((/** @type {any} */ m) => m.provider === "bedrock").length;
+  const bedrockReason = unhealthy.get("bedrock");
+  if (bedrockRecords && (pcfg.bedrock || {}).enabled !== false) {
+    out.push(bedrockReason
+      ? { check: "provider:bedrock", status: "warn", message: `Bedrock unavailable: ${bedrockReason} (${bedrockRecords} model record(s) configured)`, fix: "set AWS_BEARER_TOKEN_BEDROCK to a Bedrock API key in the server env, or remove the bedrock model records" }
+      : { check: "provider:bedrock", status: "ok", message: `Bedrock key set, ${bedrockRecords} model record(s) configured` });
+  }
   // Local providers serve model records; their endpoints are not probed (no network calls).
   const local = ((config.openrouter && config.openrouter.models) || []).filter((/** @type {any} */ m) => m.provider === "ollama" || m.provider === "lmstudio");
   for (const name of ["ollama", "lmstudio"]) {

@@ -347,7 +347,7 @@ function resolveIssues(lines) {
  * (fan-out selection, ask-*, the standalone bridges). For OpenRouter this is the explicit
  * opt-out only; "no block and no key" is a missing credential, not a disabled provider.
  * @param {any} config  resolved config (anything with a `providers` map)
- * @param {string} name provider name (codex, gemini, grok, openrouter, ollama, lmstudio)
+ * @param {string} name provider name (codex, gemini, grok, openrouter, ollama, lmstudio, bedrock)
  * @returns {boolean}
  */
 function providerEnabled(config, name) {
@@ -355,7 +355,7 @@ function providerEnabled(config, name) {
   return !p || p.enabled !== false;
 }
 
-const PROVIDER_LABELS = /** @type {Record<string,string>} */ ({ codex: "GPT (Codex)", gemini: "Gemini", grok: "Grok", openrouter: "OpenRouter", ollama: "Ollama", lmstudio: "LM Studio" });
+const PROVIDER_LABELS = /** @type {Record<string,string>} */ ({ codex: "GPT (Codex)", gemini: "Gemini", grok: "Grok", openrouter: "OpenRouter", ollama: "Ollama", lmstudio: "LM Studio", bedrock: "Bedrock" });
 
 /**
  * The message a tool returns, instead of calling the provider, when it is disabled in config.

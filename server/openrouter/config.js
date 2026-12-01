@@ -417,7 +417,7 @@ function resolveDefaults(raw, shared) {
 // entry in the resolved map.
 // apiModel / transport: providers.gemini only (the schema keeps them off the other blocks).
 const PINNABLE_KEYS = ["model", "reasoningEffort", "consensusReasoningEffort", "apiBase", "apiKeyEnv", "apiModel", "transport"];
-const KNOWN_PROVIDERS = ["codex", "gemini", "grok", "openrouter", "ollama", "lmstudio"];
+const KNOWN_PROVIDERS = ["codex", "gemini", "grok", "openrouter", "ollama", "lmstudio", "bedrock"];
 const positiveInt = (/** @type {any} */ v) => (Number.isInteger(v) && v > 0 ? v : undefined);
 function resolveProviders(providersRaw) {
   const out = {};
@@ -522,7 +522,7 @@ function resolveModels(modelsRaw) {
       addInvalid(i, id, `models["${id}"] must be an object (got ${JSON.stringify(m)})`);
       continue;
     }
-    const ALLOWED_MODEL_PROVIDERS = new Set(["openrouter", "ollama", "lmstudio"]);
+    const ALLOWED_MODEL_PROVIDERS = new Set(["openrouter", "ollama", "lmstudio", "bedrock"]);
     if (typeof m.provider !== "string" || !m.provider.trim()) {
       addInvalid(i, id, `models["${id}"] needs a provider (must be one of: ${[...ALLOWED_MODEL_PROVIDERS].join(", ")})`); continue;
     }
