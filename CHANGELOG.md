@@ -1,3 +1,10 @@
+## [4.7.1](https://github.com/antonbabenko/deliberation/compare/v4.7.0...v4.7.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* close the Bedrock consensus-review findings ([#313](https://github.com/antonbabenko/deliberation/issues/313)) ([e83b0c0](https://github.com/antonbabenko/deliberation/commit/e83b0c0696944cf2e0499a15bd84452276cc3903)), closes [#310](https://github.com/antonbabenko/deliberation/issues/310)
+
 ## [4.7.0](https://github.com/antonbabenko/deliberation/compare/v4.6.4...v4.7.0) (2026-12-06)
 
 
@@ -25,11 +32,4 @@
 ### Bug Fixes
 
 * **gemini:** redirect npm cache and XDG dirs inside macOS Seatbelt sandbox ([#300](https://github.com/antonbabenko/deliberation/issues/300)) ([3db40ed](https://github.com/antonbabenko/deliberation/commit/3db40edef652a21fb85e9b1d4f7cce9aa3f39ff9))
-
-## [4.6.1](https://github.com/antonbabenko/deliberation/compare/v4.6.0...v4.6.1) (2026-11-18)
-
-
-### Bug Fixes
-
-* **mcp:** refuse calls to a provider disabled in config ([#295](https://github.com/antonbabenko/deliberation/issues/295)) ([c8cf5f9](https://github.com/antonbabenko/deliberation/commit/c8cf5f91a85ca359e2e099d43ca433281c8a99a1))
 
