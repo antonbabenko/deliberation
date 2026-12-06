@@ -15,6 +15,7 @@
  * @property {string}  [reasoning_effort]
  * @property {string}  [consensus_reasoning_effort]
  * @property {number}  [temperature]
+ * @property {number}  [maxTokens]
  * @property {number}  [timeout]
  * @property {string}  [apiBase]
  * @property {string}  [apiKeyEnv]
@@ -95,13 +96,18 @@ function formatDelegateName(m) {
 /**
  * @param {Provider} baseProvider
  * @param {OrModel} delegate
- * @param {Record<string, any>} [defaults]
+ * @param {Record<string, any>} [orDefaults]  providers.openrouter.defaults; applied to openrouter records only
  * @param {RegistryConfig} [config]
  * @returns {Provider}
  */
-function pinAlias(baseProvider, delegate, defaults, config) {
+function pinAlias(baseProvider, delegate, orDefaults, config) {
   const prov = delegate.provider || "openrouter";
   const name = formatDelegateName(delegate);
+  // providers.openrouter.defaults (preset, efforts, temperature) and a caller's preset are
+  // OpenRouter's; a bedrock/ollama/lmstudio record uses only its own fields (core/settings.js
+  // scopes them the same way). A Bedrock call with OpenRouter's preset or effort "none" fails.
+  const isOr = prov === "openrouter";
+  const defaults = isOr ? orDefaults : undefined;
 
   const provTimeout = config && config.providers && config.providers[prov] && config.providers[prov].timeout;
   const configuredTimeout = delegate.timeout !== undefined ? delegate.timeout : provTimeout;
@@ -142,11 +148,12 @@ function pinAlias(baseProvider, delegate, defaults, config) {
       const r = await baseProvider.ask({
         ...req,
         model: delegate.model !== undefined ? delegate.model : (delegate.preset ? "" : req.model),
-        preset: req.preset ?? defaultPreset,
+        preset: isOr ? (req.preset ?? defaultPreset) : undefined,
         // delegate.reasoning_effort / consensus_reasoning_effort is validated as a string upstream;
         // cast to the DelegationRequest union (the bridge tolerates any effort string).
         reasoningEffort: req.reasoningEffort ?? /** @type {("low"|"medium"|"high"|"none"|undefined)} */ (defaultEffort),
         temperature: req.temperature ?? delegate.temperature ?? (defaults && defaults.temperature),
+        maxTokens: req.maxTokens ?? delegate.maxTokens,
         timeoutMs: req.timeoutMs ?? configuredTimeout,
       });
       return { ...r, provider: name };
@@ -214,9 +221,15 @@ function makeRegistry(providers) {
     /** @param {{config: RegistryConfig, expert: string, unhealthy?: Map<string,string>}} args */
     selectForAskAll({ config, expert, unhealthy }) {
       const or = (config && config.openrouter) || {};
-      const { selected, omitted } = askAllDelegates(or, expert);
+      // Records that cannot answer (provider not registered, or unhealthy) are set aside
+      // BEFORE the fan-out cap, so they never take a slot from a record that can.
+      /** @param {OrModel} m */
+      const down = (m) => { const p = m.provider || "openrouter"; return !byName.has(p) || Boolean(unhealthy && unhealthy.get(p)); };
+      const models = or.models || [];
+      const { selected, omitted } = askAllDelegates({ ...or, models: models.filter((m) => !down(m)) }, expert);
+      const skipped = models.filter((m) => down(m) && m.askAll !== false && eligibleForExpert(m, expert));
       const b = builtinsFor(config, unhealthy);
-      const pinned = pinDelegates(selected, or.defaults, config, unhealthy);
+      const pinned = pinDelegates([...selected, ...skipped], or.defaults, config, unhealthy);
       return { providers: [...b.providers, ...pinned.providers], omitted, unavailable: [...b.unavailable, ...pinned.unavailable] };
     },
 

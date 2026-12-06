@@ -27,6 +27,7 @@
  * @property {FileRef[]} [files]
  * @property {("low"|"medium"|"high"|"none")} [reasoningEffort]
  * @property {number}  [temperature]
+ * @property {number}  [maxTokens]  output limit (model records only; sent by the OpenAI-compatible bridge)
  * @property {number}  [timeoutMs]
  * @property {number}  [hostBudgetRemainingMs]  what is left of the host's per-tool-call cap (MCP_TOOL_TIMEOUT) for this leg; stamped by core/host-budget.js fitToHostBudget, read by the adapters' clamp
  * @property {string}  [threadId]

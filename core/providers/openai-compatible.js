@@ -19,13 +19,15 @@ const MAX_SESSIONS = 100;
  * @param {Object} [opts.bridge]  // injectable for tests; defaults to the real bridge
  * @param {string} [opts.reasoningParam]  "reasoning_effort" sends the flat field instead of
  *   OpenRouter's `reasoning: { effort }` object, for endpoints that reject the object.
+ * @param {boolean} [opts.keyOptional]  health() is ok without the key (a keyless endpoint); the key
+ *   is still sent when the variable is set.
  * @param {number} [opts.timeoutMs]  construction-time default per-call ceiling (ms), from
  *   providers.openrouter.timeout / providers.defaults.timeout. A pinned alias's
  *   models.<alias>.timeout still wins - registry.js merges it into req.timeoutMs first.
  * @returns {Provider}
  */
 function makeOpenAICompatibleProvider(opts) {
-  const { name = "openrouter", apiBase, apiKeyEnv, resolveModel, resolvePreset, preset: defaultPreset, reasoningParam } = opts;
+  const { name = "openrouter", apiBase, apiKeyEnv, resolveModel, resolvePreset, preset: defaultPreset, reasoningParam, keyOptional } = opts;
   // Undefined (not 0) when unset, so the bridge applies its own default.
   const defaultTimeoutMs = typeof opts.timeoutMs === "number" && opts.timeoutMs > 0 ? opts.timeoutMs : undefined;
   // Core is transport-agnostic: the caller injects the bridge. Cast to any - the
@@ -41,7 +43,7 @@ function makeOpenAICompatibleProvider(opts) {
     /** Test-only: current number of cached sessions. */
     get __sessionCount() { return sessions.size; },
     async health() {
-      if (!apiKeyEnv) return { ok: true };
+      if (!apiKeyEnv || keyOptional) return { ok: true };
       return process.env[apiKeyEnv] ? { ok: true } : { ok: false, reason: `${apiKeyEnv} unset` };
     },
     async ask(/** @type {import("../types.js").DelegationRequest} */ req) {
@@ -69,7 +71,7 @@ function makeOpenAICompatibleProvider(opts) {
         const { text, usage } = await bridge.callOpenRouter({
           apiBase, apiKey: (req && req.apiKey) || (apiKeyEnv ? process.env[apiKeyEnv] : undefined), model, preset,
           messages: bridge.buildMessages(turns),
-          reasoningEffort: req.reasoningEffort, reasoningParam, temperature: req.temperature, label: PROVIDER_LABELS[name] || name,
+          reasoningEffort: req.reasoningEffort, reasoningParam, temperature: req.temperature, maxTokens: req.maxTokens, label: PROVIDER_LABELS[name] || name,
           timeoutMs: typeof req.timeoutMs === "number" && req.timeoutMs > 0 ? req.timeoutMs : defaultTimeoutMs,
           hostBudgetRemainingMs: req.hostBudgetRemainingMs,signal:req.signal,
         });

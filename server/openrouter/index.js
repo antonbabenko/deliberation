@@ -56,18 +56,21 @@ function parseCompletion(data) {
   if (!data || typeof data !== "object") throw fail("body was not a JSON object");
   const choice = Array.isArray(data.choices) ? data.choices[0] : null;
   const content = choice && choice.message && choice.message.content;
-  if (typeof content === "string") return content;
-  if (Array.isArray(content)) {
-    const text = content.filter((p) => p && typeof p.text === "string").map((p) => p.text).join("");
-    if (text) return text;
-  }
-  throw fail("no assistant message content in choices[0]");
+  const text = typeof content === "string" ? content
+    : Array.isArray(content) ? content.filter((p) => p && typeof p.text === "string").map((p) => p.text).join("") : null;
+  // An empty answer is an error, never an empty review. Trim only for this check.
+  if (typeof text === "string" && text.trim()) return text;
+  const finish = choice && typeof choice.finish_reason === "string" ? choice.finish_reason : "";
+  const why = text === null ? "no assistant message content in choices[0]" : "empty assistant content";
+  const hint = finish === "length" ? " - the output limit ran out (raise models.<id>.maxTokens)" : "";
+  throw fail(`${why}${finish ? ` (finish_reason: ${finish})` : ""}${hint}`);
 }
 
 // One chat/completions call. Returns { text }. Errors carry .status and/or .code.
 // label: provider name in error messages. reasoningParam "reasoning_effort" sends the plain
 // OpenAI field (the Gemini API) instead of OpenRouter's `reasoning: {effort}` object.
-async function callOpenRouter({ apiBase, apiKey, model, preset, messages, reasoningEffort, temperature, timeoutMs, fetchImpl, hostBudgetRemainingMs, signal, label = "OpenRouter", reasoningParam }) {
+// maxTokens: output limit, sent as maxTokensParam ("max_tokens"; Bedrock uses "max_completion_tokens").
+async function callOpenRouter({ apiBase, apiKey, model, preset, messages, reasoningEffort, temperature, maxTokens, maxTokensParam = "max_tokens", timeoutMs, fetchImpl, hostBudgetRemainingMs, signal, label = "OpenRouter", reasoningParam }) {
   const f = fetchImpl || globalThis.fetch;
   if (typeof f !== "function") { const e = new Error("global fetch unavailable; Node 18+ required"); e.code = "network"; throw e; }
   const base = (apiBase || "https://openrouter.ai/api/v1").replace(/\/+$/, "");
@@ -81,6 +84,7 @@ async function callOpenRouter({ apiBase, apiKey, model, preset, messages, reason
     else payload.reasoning = { effort: reasoningEffort };
   }
   if (typeof temperature === "number") payload.temperature = temperature;
+  if (Number.isInteger(maxTokens) && maxTokens > 0) payload[maxTokensParam] = maxTokens;
 
   const headers = {
     "Content-Type": "application/json",
@@ -150,7 +154,7 @@ const { inlineFiles } = require("./files.js");
 const CONFIG_PATH = require("../../core/paths.js").resolveConfigPath();
 const configReader = makeConfigReader(CONFIG_PATH);
 
-// threadId -> { turns, model, preset, apiBase, reasoningEffort, temperature }. In-memory,
+// threadId -> { turns, model, preset, apiBase, reasoningEffort, temperature, maxTokens }. In-memory,
 // process-lifetime only (lost on restart; openrouter-reply then returns unknown-thread).
 // Grows unbounded across distinct threads - acceptable: advisory sessions are short-lived
 // and the bridge is restarted on plugin upgrade. Mirrors server/grok/index.js sessions.
@@ -405,6 +409,7 @@ const handlers = {
           preset: isNonEmptyString(args.preset) ? args.preset.trim() : priorSession.preset,
           reasoning_effort: priorSession.reasoningEffort,
           temperature: priorSession.temperature,
+          maxTokens: priorSession.maxTokens,
           timeout: priorSession.timeout,
         };
         effectiveApiBase = priorSession.apiBase;
@@ -456,7 +461,7 @@ const handlers = {
       : buildInitialTurns(args["developer-instructions"], args.prompt, blocks);
 
     try {
-      const out = await callOpenRouter({ apiBase, apiKey, model: delegate.model, preset: effectivePreset, messages: buildMessages(turns), reasoningEffort, temperature, timeoutMs });
+      const out = await callOpenRouter({ apiBase, apiKey, model: delegate.model, preset: effectivePreset, messages: buildMessages(turns), reasoningEffort, temperature, maxTokens: delegate.maxTokens, timeoutMs });
       sessions.set(threadId, {
         turns: [...turns, { role: "assistant", text: out.text }],
         alias: delegate.alias || null,
@@ -466,6 +471,7 @@ const handlers = {
         apiKeyEnv: effectiveApiKeyEnv,
         reasoningEffort,
         temperature,
+        maxTokens: delegate.maxTokens,
         timeout: delegate.timeout,
       });
       if (respond) {

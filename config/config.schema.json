@@ -736,6 +736,14 @@
             0.2
           ]
         },
+        "maxTokens": {
+          "type": "integer",
+          "minimum": 1,
+          "examples": [
+            16384
+          ],
+          "description": "Output limit for this record: sent as max_tokens (OpenRouter, Ollama, LM Studio) or max_completion_tokens (Bedrock). Absent: the endpoint's default. Reasoning models spend part of it on reasoning; Amazon Ergo-1.0 needs at least 8192. Cost note: each Bedrock request reserves its full limit against the account quota."
+        },
         "timeout": {
           "type": "integer",
           "minimum": 1,

@@ -203,6 +203,7 @@ on-demand throughput need an inference profile ID instead (the model ID with a `
     "provider": "bedrock",
     "model": "global.amazon.ergo-1.0",
     "reasoningEffort": "medium",
+    "maxTokens": 16384,
     "askAll": true,
     "consensus": true
   }
@@ -211,9 +212,13 @@ on-demand throughput need an inference profile ID instead (the model ID with a `
 
 Amazon Ergo-1.0 runs only through cross-Region inference profiles: `global.amazon.ergo-1.0`
 from most commercial Regions, or `us.amazon.ergo-1.0` from the US Regions. The base ID
-`amazon.ergo-1.0` fails with `400`. Ergo always reasons, so leave `reasoningEffort` at `low`,
-`medium`, `high`, `xhigh` or `max`; `none` fails with `400`. The key's IAM identity needs
-`bedrock:InvokeModel` on the inference profile. See the
+`amazon.ergo-1.0` fails with `400`. Ergo always reasons and takes `reasoningEffort` `low`,
+`medium`, `high`, `xhigh` or `max`; `none` omits the field, so the model uses its own default.
+Ergo spends part of its output on reasoning, so give it `maxTokens` of at least 8192 (sent as
+`max_completion_tokens`); with too small a limit the answer comes back empty and the call fails
+naming `finish_reason: length`. Each request reserves its full `maxTokens` against your
+account's Bedrock quota, so do not set it far above what a review needs. The key's IAM identity
+needs `bedrock:InvokeModel` on the inference profile. See the
 [Ergo-1.0 model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html).
 
 ### Custom proxies & migration note

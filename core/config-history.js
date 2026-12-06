@@ -4,7 +4,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const KEYS = ['model','alias','enabled','askAll','consensus','experts','reasoningEffort','consensusReasoningEffort','reasoning_effort','consensus_reasoning_effort','temperature','timeout','timeoutMs','default','askEffort','consensusEffort','effortSource','source'];
+const KEYS = ['model','alias','enabled','askAll','consensus','experts','reasoningEffort','consensusReasoningEffort','reasoning_effort','consensus_reasoning_effort','temperature','maxTokens','timeout','timeoutMs','default','askEffort','consensusEffort','effortSource','source'];
 /** @param {any} obj @param {string[]} keys */
 function pick(obj, keys) {
   return Object.fromEntries(keys.flatMap(k=>{
