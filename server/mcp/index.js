@@ -2032,6 +2032,16 @@ function makeRuntime({ getServer = () => null } = {}) {
       bridge: require("../openrouter/index.js"),
       timeoutMs: providerTimeout("lmstudio"),
     }),
+    // Bedrock's OpenAI-compatible endpoint rejects OpenRouter's `reasoning` object.
+    makeOpenAICompatibleProvider({
+      name: "bedrock",
+      apiBase: (initialProviders.bedrock && initialProviders.bedrock.apiBase) || `https://bedrock-runtime.${process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || "us-east-1"}.amazonaws.com/openai/v1`,
+      apiKeyEnv: (initialProviders.bedrock && initialProviders.bedrock.apiKeyEnv) || "AWS_BEARER_TOKEN_BEDROCK",
+      reasoningParam: "reasoning_effort",
+      resolveModel: (req) => req.model || "",
+      bridge: require("../openrouter/index.js"),
+      timeoutMs: providerTimeout("bedrock"),
+    }),
   ];
   const frozen=structuredClone(getConfig());
   const frozenEnv={...process.env};

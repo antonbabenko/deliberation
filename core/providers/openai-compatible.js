@@ -2,7 +2,7 @@
 /** @typedef {import("../types.js").Provider} Provider */
 /** @typedef {import("../types.js").DelegationRequest} DelegationRequest */
 const crypto = require("node:crypto");
-const { toErrorResult } = require("../provider.js");
+const { toErrorResult, PROVIDER_LABELS } = require("../provider.js");
 
 // Cap the in-memory session map so a long-running server cannot leak unbounded
 // conversation history. Oldest (insertion-order) entry is evicted past the cap.
@@ -17,13 +17,15 @@ const MAX_SESSIONS = 100;
  * @param {(req:DelegationRequest)=>(string|undefined)} [opts.resolvePreset]
  * @param {string} [opts.preset]
  * @param {Object} [opts.bridge]  // injectable for tests; defaults to the real bridge
+ * @param {string} [opts.reasoningParam]  "reasoning_effort" sends the flat field instead of
+ *   OpenRouter's `reasoning: { effort }` object, for endpoints that reject the object.
  * @param {number} [opts.timeoutMs]  construction-time default per-call ceiling (ms), from
  *   providers.openrouter.timeout / providers.defaults.timeout. A pinned alias's
  *   models.<alias>.timeout still wins - registry.js merges it into req.timeoutMs first.
  * @returns {Provider}
  */
 function makeOpenAICompatibleProvider(opts) {
-  const { name = "openrouter", apiBase, apiKeyEnv, resolveModel, resolvePreset, preset: defaultPreset } = opts;
+  const { name = "openrouter", apiBase, apiKeyEnv, resolveModel, resolvePreset, preset: defaultPreset, reasoningParam } = opts;
   // Undefined (not 0) when unset, so the bridge applies its own default.
   const defaultTimeoutMs = typeof opts.timeoutMs === "number" && opts.timeoutMs > 0 ? opts.timeoutMs : undefined;
   // Core is transport-agnostic: the caller injects the bridge. Cast to any - the
@@ -67,7 +69,7 @@ function makeOpenAICompatibleProvider(opts) {
         const { text, usage } = await bridge.callOpenRouter({
           apiBase, apiKey: (req && req.apiKey) || (apiKeyEnv ? process.env[apiKeyEnv] : undefined), model, preset,
           messages: bridge.buildMessages(turns),
-          reasoningEffort: req.reasoningEffort, temperature: req.temperature,
+          reasoningEffort: req.reasoningEffort, reasoningParam, temperature: req.temperature, label: PROVIDER_LABELS[name] || name,
           timeoutMs: typeof req.timeoutMs === "number" && req.timeoutMs > 0 ? req.timeoutMs : defaultTimeoutMs,
           hostBudgetRemainingMs: req.hostBudgetRemainingMs,signal:req.signal,
         });

@@ -36,6 +36,9 @@
     "lmstudio": {
       "enabled": true,
       "apiBase": "http://localhost:1234/v1"
+    },
+    "bedrock": {
+      "enabled": true
     }
   },
   "models": {

@@ -439,6 +439,9 @@ function leverFor(provider) {
   if (provider.startsWith("lmstudio:") && provider.length > "lmstudio:".length) {
     return { kind: "local", alias: provider.slice("lmstudio:".length) };
   }
+  if (provider.startsWith("bedrock:") && provider.length > "bedrock:".length) {
+    return { kind: "local", alias: provider.slice("bedrock:".length) };
+  }
   if (provider === "codex") return { kind: "codex" };
   if (provider === "gemini") return { kind: "external" };
   if (provider === "grok") return { kind: "grok" };
@@ -511,7 +514,7 @@ function excludeReason(provider, levers, model) {
     // tell "retired alias" from "openrouter turned off" from "record rejected".
     if (lever.kind === "openrouter" && !levers.orEnabled) return "openrouter provider disabled";
     if (lever.kind === "local") {
-      const provName = provider.startsWith("ollama:") ? "ollama" : "lmstudio";
+      const provName = provider.slice(0, provider.indexOf(":"));
       const pBlock = levers.providers[provName];
       if (pBlock && typeof pBlock === "object" && pBlock.enabled === false) return `${provName} provider disabled`;
     }

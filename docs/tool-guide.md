@@ -66,7 +66,8 @@ Fan-out and single-provider:
   provider for a single-shot second opinion.
 - `panel` - return the exact provider names `ask-all` would dispatch for the current
   config + expert (enabled, healthy built-ins + eligible OpenRouter aliases, fanout cap
-  applied), WITHOUT calling them. `unavailable[]` names enabled built-ins that cannot answer
+  applied), WITHOUT calling them. `unavailable[]` names enabled built-ins, and model records
+  whose provider fails its health check (a Bedrock record with no key), that cannot answer
   right now (CLI not on PATH, no credential) with the reason - they are skipped by every
   fan-out, so report them once rather than treating them as errors. `needsLogin[]` names
   panel members that have no login yet but stay on the panel (codex on a fresh machine):

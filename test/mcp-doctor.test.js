@@ -118,3 +118,22 @@ test("D6: session records without per-opinion verdicts give an info finding, onl
   assert.equal(await has({ sessionsRead: 0, agreementVotes: 0 }), 0);
   assert.equal(await has(null), 0);
 });
+
+test("D-BR: the bedrock finding appears with model records and names the configured key variable", async () => {
+  const records = { "gpt-bedrock": { provider: "bedrock", model: "openai.gpt-oss-120b-1:0" } };
+  /** @param {any} config @param {any} health */
+  async function bedrock(config, health) {
+    const { configPath, sessionsDir } = setup(config);
+    const out = await runDoctor({ providers: [fake("bedrock", {}, health)], configPath, sessionsDir, env: {} });
+    return byCheck(out, "provider:bedrock");
+  }
+  assert.deepEqual(await bedrock({ version: 1 }, { ok: true }), [], "no records, no finding");
+  const ok = await bedrock({ version: 1, models: records }, { ok: true });
+  assert.equal(ok[0].status, "ok");
+  const custom = await bedrock({ version: 1, providers: { bedrock: { apiKeyEnv: "MY_BEDROCK_KEY" } }, models: records }, { ok: false, reason: "MY_BEDROCK_KEY unset" });
+  assert.equal(custom[0].status, "warn");
+  assert.match(custom[0].fix, /^set MY_BEDROCK_KEY /);
+  const dflt = await bedrock({ version: 1, models: records }, { ok: false, reason: "AWS_BEARER_TOKEN_BEDROCK unset" });
+  assert.match(dflt[0].fix, /^set AWS_BEARER_TOKEN_BEDROCK /);
+  assert.deepEqual(await bedrock({ version: 1, providers: { bedrock: { enabled: false } }, models: records }, { ok: false, reason: "x" }), [], "disabled");
+});

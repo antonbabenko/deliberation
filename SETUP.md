@@ -172,6 +172,50 @@ Declare models in `models` targeting `provider: "ollama"` or
 }
 ```
 
+### Amazon Bedrock
+
+Deliberation calls models on Amazon Bedrock through Bedrock's OpenAI-compatible Chat
+Completions endpoint, configured via `providers.bedrock`. The default endpoint is
+`https://bedrock-runtime.<region>.amazonaws.com/openai/v1`, where the region comes from
+`AWS_REGION`, then `AWS_DEFAULT_REGION`, then `us-east-1`. Set `apiBase` to pin another
+endpoint; like the local providers, it is read once at server startup.
+
+Authentication is a Bedrock API key in `AWS_BEARER_TOKEN_BEDROCK` (override the variable
+name with `apiKeyEnv`). Either a long-term key from the Bedrock console or a short-term key
+from `aws-bedrock-token-generator` works; short-term keys expire after at most 12 hours,
+so restart the server with a fresh one. Without the key, Bedrock is skipped like any other
+unavailable provider.
+
+Declare models with `provider: "bedrock"` and a Bedrock model ID. Models that do not support
+on-demand throughput need an inference profile ID instead (the model ID with a `us.`, `eu.`,
+`global.` or similar prefix):
+
+```json
+"models": {
+  "gpt-bedrock": {
+    "provider": "bedrock",
+    "model": "openai.gpt-oss-120b-1:0",
+    "reasoningEffort": "high",
+    "askAll": true,
+    "consensus": true
+  },
+  "ergo-bedrock": {
+    "provider": "bedrock",
+    "model": "global.amazon.ergo-1.0",
+    "reasoningEffort": "medium",
+    "askAll": true,
+    "consensus": true
+  }
+}
+```
+
+Amazon Ergo-1.0 runs only through cross-Region inference profiles: `global.amazon.ergo-1.0`
+from most commercial Regions, or `us.amazon.ergo-1.0` from the US Regions. The base ID
+`amazon.ergo-1.0` fails with `400`. Ergo always reasons, so leave `reasoningEffort` at `low`,
+`medium`, `high`, `xhigh` or `max`; `none` fails with `400`. The key's IAM identity needs
+`bedrock:InvokeModel` on the inference profile. See the
+[Ergo-1.0 model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html).
+
 ### Custom proxies & migration note
 
 > [!IMPORTANT]

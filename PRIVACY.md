@@ -24,9 +24,12 @@ config:
   `http://localhost:1234/v1` by default). With the default address, Deliberation sends
   the request to a service on your machine; that service's own settings decide whether
   anything leaves it. If you point `apiBase` at another host, the request goes there.
+- **Amazon Bedrock**, through the Bedrock runtime API in your AWS account
+  (`https://bedrock-runtime.<region>.amazonaws.com/openai/v1` by default). Bedrock passes
+  each request to the model you picked under your account's Bedrock settings.
 
 Orientation bundle: by default, Deliberation adds repo files from the current directory to
-requests for Grok and OpenRouter: one of `AGENTS.md` or `CLAUDE.md`, any of `package.json`,
+requests for Grok, OpenRouter and Bedrock: one of `AGENTS.md` or `CLAUDE.md`, any of `package.json`,
 `pyproject.toml`, `Cargo.toml`, `go.mod`, `tsconfig.json` and `main.tf`, and `README.md`.
 The default limits are 6 files and 16000 bytes. Set `orientation.enabled` to `false` to
 stop this.

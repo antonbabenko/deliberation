@@ -182,8 +182,10 @@ function makeRegistry(providers) {
     }
     return { providers, unavailable };
   };
-  /** @param {OrModel[]} delegates @param {Record<string, any>} [defaults] @param {RegistryConfig} [config] @returns {{providers: Provider[], unavailable: {name:string, reason:string}[]}} */
-  const pinDelegates = (delegates, defaults, config) => {
+  // A record whose transport provider failed its health probe (e.g. its API key is unset)
+  // goes to `unavailable` like an unhealthy built-in, instead of being dispatched to fail.
+  /** @param {OrModel[]} delegates @param {Record<string, any>} [defaults] @param {RegistryConfig} [config] @param {(Map<string,string>|undefined)} [unhealthy] @returns {{providers: Provider[], unavailable: {name:string, reason:string}[]}} */
+  const pinDelegates = (delegates, defaults, config, unhealthy) => {
     /** @type {Provider[]} */
     const res = [];
     /** @type {{name:string, reason:string}[]} */
@@ -191,10 +193,13 @@ function makeRegistry(providers) {
     for (const d of delegates) {
       const prov = d.provider || "openrouter";
       const targetProvider = byName.get(prov);
-      if (targetProvider) {
-        res.push(pinAlias(targetProvider, d, defaults, config));
-      } else {
+      const reason = unhealthy && unhealthy.get(prov);
+      if (!targetProvider) {
         unavailable.push({ name: formatDelegateName(d), reason: `provider "${prov}" is not registered` });
+      } else if (reason) {
+        unavailable.push({ name: formatDelegateName(d), reason });
+      } else {
+        res.push(pinAlias(targetProvider, d, defaults, config));
       }
     }
     return { providers: res, unavailable };
@@ -211,7 +216,7 @@ function makeRegistry(providers) {
       const or = (config && config.openrouter) || {};
       const { selected, omitted } = askAllDelegates(or, expert);
       const b = builtinsFor(config, unhealthy);
-      const pinned = pinDelegates(selected, or.defaults, config);
+      const pinned = pinDelegates(selected, or.defaults, config, unhealthy);
       return { providers: [...b.providers, ...pinned.providers], omitted, unavailable: [...b.unavailable, ...pinned.unavailable] };
     },
 
@@ -220,7 +225,7 @@ function makeRegistry(providers) {
     selectForConsensus({ config, expert, unhealthy }) {
       const or = (config && config.openrouter) || {};
       const b = builtinsFor(config, unhealthy);
-      const pinned = pinDelegates(consensusDelegates(or, expert), or.defaults, config);
+      const pinned = pinDelegates(consensusDelegates(or, expert), or.defaults, config, unhealthy);
       return { providers: [...b.providers, ...pinned.providers], unavailable: [...b.unavailable, ...pinned.unavailable] };
     },
   };

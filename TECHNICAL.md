@@ -583,7 +583,8 @@ finish. The alternative, for hosts where that opacity hurts:
   EXACT set `selectForAskAll` would dispatch (enabled, HEALTHY built-ins + eligible OpenRouter
   aliases, fanout cap applied), WITHOUT calling any provider. `omitted` is the fanout-cap
   drop list; `unavailable` names enabled built-ins whose stat-only `health()` failed (codex
-  CLI missing or no credential, `agy` not on PATH) with the reason, so a dead peer is never
+  CLI missing or no credential, `agy` not on PATH), and model records whose provider failed
+  it (for example `bedrock:<id>` with `AWS_BEARER_TOKEN_BEDROCK` unset), with the reason, so a dead peer is never
   dispatched to fail. The same map feeds `ask-all`, `consensus`, and `consensus-step`
   (`unavailableProviders[]` on `dispatch_peers`; a `provider X unavailable: ...` warning on the
   `consensus` tool). Read-only.
@@ -654,6 +655,7 @@ command adds one shell step: it prints the session dir the shell resolves and pa
 | `provider:codex` / `gemini` / `grok` / `openrouter` | the same stat-only `health()` probes `panel` uses; codex adds `codex --version` and its credential source (`CODEX_ACCESS_TOKEN`, `auth.json`, `CODEX_API_KEY`) | `warn` unavailable or no codex login, `info` disabled in config |
 | `gemini-agy-terms` | Gemini enabled, its provider is the Antigravity CLI (`transport: "agy"`) and agy is on PATH | `warn` with the section 6 terms quote; prefer a Gemini API key |
 | `provider:ollama` / `lmstudio` | model records with that provider | `info`; endpoints are not probed |
+| `provider:bedrock` | model records with that provider, and `AWS_BEARER_TOKEN_BEDROCK` (or `apiKeyEnv`) | `ok` key set, `warn` key unset; the endpoint is not probed |
 | `sessions-dir` | the session store dir this server resolved | `warn` when missing |
 | `sessions-path` | `shellSessionsDir` argument, only when passed | `fail` on drift |
 | `sessions-verdicts` | `analyze` meta, only with `sessions.persist` on | `info` when records carry no per-opinion verdicts |
@@ -1119,12 +1121,27 @@ are not globalized):
 | `apiKeyEnv` | string | absent (keyless) | Env var holding the API key if required |
 | `timeout` | number (ms) | from `providers.defaults.timeout` | Per-call wall-time ceiling in ms |
 
+**`providers.bedrock` fields** (connection only; Bedrock's OpenAI-compatible endpoint):
+
+| Field | Type | Default | Notes |
+|-------|------|---------|-------|
+| `enabled` | boolean | `true` | Whether Bedrock participates |
+| `apiBase` | string | `https://bedrock-runtime.<AWS_REGION>.amazonaws.com/openai/v1` | Region from `AWS_REGION`, then `AWS_DEFAULT_REGION`, then `us-east-1`. Read once at startup |
+| `apiKeyEnv` | string | `AWS_BEARER_TOKEN_BEDROCK` | Env var holding the Bedrock API key, sent as a Bearer token |
+| `timeout` | number (ms) | from `providers.defaults.timeout` | Per-call wall-time ceiling in ms |
+
+Bedrock rejects OpenRouter's `reasoning: { effort }` object, so this provider sends the flat
+`reasoning_effort` field, as the Gemini API path does. The value passes through unchanged, so
+a model's own range applies: Amazon Ergo-1.0 takes `low` to `max` and answers `400` to
+`none`. Errors are labelled `Bedrock API error <status>`. A record whose `apiKeyEnv` is unset
+is reported in `panel.unavailable` and never dispatched.
+
 **`models` record fields** (the map key is the record id, matching `^[a-z0-9-]+$` and not
 the reserved `openrouter-default`):
 
 | Field | Type | Default | Notes |
 |-------|------|---------|-------|
-| `provider` | string | required | Supported: `"openrouter"`, `"ollama"`, `"lmstudio"` |
+| `provider` | string | required | Supported: `"openrouter"`, `"ollama"`, `"lmstudio"`, `"bedrock"` |
 | `model` | string | required | Provider model slug (e.g. `openai/gpt-4.1`, `llama3.3:70b`) |
 | `experts` | array or absent | absent = all 8 | `[]` = none / explicit-only; array = subset of the 8 expert keys |
 | `askAll` | boolean | `true` | Include this record in `/ask-all` fan-out when eligible |
@@ -1290,7 +1307,7 @@ validate even without the `$schema` line.
 ### Config validation (partial) and the `openrouter-list` contract
 
 Validation is **per-entry**, not all-or-nothing. A single malformed `models` record
-(bad id characters, reserved id, a provider other than `openrouter`/`ollama`/`lmstudio`,
+(bad id characters, reserved id, a provider other than `openrouter`/`ollama`/`lmstudio`/`bedrock`,
 missing `model`, unknown
 expert, or a bad per-record override) no longer rejects the whole config - the bridge keeps
 every valid record and collects the bad ones into `invalidModels`. Only **top-level/schema**

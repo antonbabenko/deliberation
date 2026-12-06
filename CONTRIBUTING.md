@@ -170,8 +170,14 @@ First decide whether you need code at all.
 
 ### OpenAI-compatible endpoint: config only
 
-Ollama and LM Studio already have their own provider blocks (`providers.ollama`,
-`providers.lmstudio`; see [SETUP.md](SETUP.md#local-providers-ollama--lm-studio)). Any other
+Ollama, LM Studio and Amazon Bedrock already have their own provider blocks
+(`providers.ollama`, `providers.lmstudio`, `providers.bedrock`; see
+[SETUP.md](SETUP.md#local-providers-ollama--lm-studio) and
+[SETUP.md](SETUP.md#amazon-bedrock)). A provider earns its own block, a few lines in
+`server/mcp/index.js` over the same OpenAI-compatible adapter, only when the shared
+transport cannot reach it: a different default endpoint, its own key variable, or a request
+shape OpenRouter's does not fit (Bedrock rejects the `reasoning` object and needs the flat
+`reasoning_effort` field). Any other
 endpoint that serves `POST /chat/completions` (Mistral, DeepSeek, a self-hosted vLLM, ...)
 runs through the OpenRouter transport with no code change. OpenRouter is off by default, so
 enable it and declare a model record in `~/.config/deliberation/config.json`:

@@ -4,7 +4,7 @@ const { callUsesGeminiApi, DEFAULT_GEMINI_API_MODEL } = require("./providers/gem
  * @param {string} name @param {any} cfg @param {any} [req] @param {any} [env] */
 function resolveSettings(name,cfg={},req={},env=process.env) {
   const c=cfg.providers?.[name]||{},d=cfg.openrouter?.defaults||{};
-  // Pinned delegates are named `<provider>:<alias>` (openrouter, ollama, lmstudio).
+  // Pinned delegates are named `<provider>:<alias>` (openrouter, ollama, lmstudio, bedrock).
   const sep=name.indexOf(':');
   const alias=sep>0?cfg.openrouter?.models?.find((/** @type {any} */ m)=>m.alias===name.slice(sep+1)):null;
   const base=sep>0?name.slice(0,sep):name;
