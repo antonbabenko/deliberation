@@ -583,7 +583,8 @@ finish. The alternative, for hosts where that opacity hurts:
   EXACT set `selectForAskAll` would dispatch (enabled, HEALTHY built-ins + eligible OpenRouter
   aliases, fanout cap applied), WITHOUT calling any provider. `omitted` is the fanout-cap
   drop list; `unavailable` names enabled built-ins whose stat-only `health()` failed (codex
-  CLI missing or no credential, `agy` not on PATH) with the reason, so a dead peer is never
+  CLI missing or no credential, `agy` not on PATH), and model records whose provider failed
+  it (for example `bedrock:<id>` with `AWS_BEARER_TOKEN_BEDROCK` unset), with the reason, so a dead peer is never
   dispatched to fail. The same map feeds `ask-all`, `consensus`, and `consensus-step`
   (`unavailableProviders[]` on `dispatch_peers`; a `provider X unavailable: ...` warning on the
   `consensus` tool). Read-only.
@@ -1130,7 +1131,10 @@ are not globalized):
 | `timeout` | number (ms) | from `providers.defaults.timeout` | Per-call wall-time ceiling in ms |
 
 Bedrock rejects OpenRouter's `reasoning: { effort }` object, so this provider sends the flat
-`reasoning_effort` field, as the Gemini API path does.
+`reasoning_effort` field, as the Gemini API path does. The value passes through unchanged, so
+a model's own range applies: Amazon Ergo-1.0 takes `low` to `max` and answers `400` to
+`none`. Errors are labelled `Bedrock API error <status>`. A record whose `apiKeyEnv` is unset
+is reported in `panel.unavailable` and never dispatched.
 
 **`models` record fields** (the map key is the record id, matching `^[a-z0-9-]+$` and not
 the reserved `openrouter-default`):

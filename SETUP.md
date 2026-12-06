@@ -187,8 +187,8 @@ so restart the server with a fresh one. Without the key, Bedrock is skipped like
 unavailable provider.
 
 Declare models with `provider: "bedrock"` and a Bedrock model ID. Models that do not support
-on-demand throughput need an inference profile ID instead (the model ID with a `us.`, `eu.`
-or similar prefix):
+on-demand throughput need an inference profile ID instead (the model ID with a `us.`, `eu.`,
+`global.` or similar prefix):
 
 ```json
 "models": {
@@ -198,9 +198,23 @@ or similar prefix):
     "reasoningEffort": "high",
     "askAll": true,
     "consensus": true
+  },
+  "ergo-bedrock": {
+    "provider": "bedrock",
+    "model": "global.amazon.ergo-1.0",
+    "reasoningEffort": "medium",
+    "askAll": true,
+    "consensus": true
   }
 }
 ```
+
+Amazon Ergo-1.0 runs only through cross-Region inference profiles: `global.amazon.ergo-1.0`
+from most commercial Regions, or `us.amazon.ergo-1.0` from the US Regions. The base ID
+`amazon.ergo-1.0` fails with `400`. Ergo always reasons, so leave `reasoningEffort` at `low`,
+`medium`, `high`, `xhigh` or `max`; `none` fails with `400`. The key's IAM identity needs
+`bedrock:InvokeModel` on the inference profile. See the
+[Ergo-1.0 model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html).
 
 ### Custom proxies & migration note
 

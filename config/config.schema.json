@@ -635,7 +635,7 @@
         "apiBase": {
           "type": "string",
           "default": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
-          "description": "Bedrock OpenAI-compatible base URL. Defaults to the bedrock-runtime endpoint in AWS_REGION (then AWS_DEFAULT_REGION, then us-east-1). Read once at server start, so a change needs a restart."
+          "description": "Bedrock OpenAI-compatible base URL. Defaults to the bedrock-runtime endpoint in AWS_REGION (then AWS_DEFAULT_REGION, then us-east-1). Read once at server start, so a change needs a restart. Threat model: the Bedrock API key from apiKeyEnv is sent as an Authorization: Bearer header to whatever this URL names, so point it only at a Bedrock endpoint (or a proxy) you trust with that key."
         },
         "timeout": {
           "type": "integer",
