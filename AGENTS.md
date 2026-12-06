@@ -123,20 +123,47 @@ Then build the site (`cd site && npm test && npm run build`) and look at the pag
 touched. Commit the site edit as `docs(site):` in the same PR as the feature; the feature
 commit keeps its own type.
 
-## Pre-PR cross-model review
+## Cross-model review gate (REQUIRED)
 
-Before opening a PR, run a consensus code review of `git diff master...HEAD` plus the goal,
+A converged consensus review of the pull request's current head commit is required before
+EACH of these actions:
+
+- opening a pull request
+- pushing commits to an open pull request, including commits pushed to a contributor's branch
+- approving or merging a pull request
+
+Nothing waives the gate. A request such as "finish it", "push to completion", "merge it" or
+"ship it" does not waive it, and neither do cost, time pressure, an already open pull request
+or green CI. The only exemptions are the release pull request that `automated-release.yml`
+opens and a pull request a maintainer labels `consensus-exempt` (doc-only typo fixes). Agents
+never apply that label.
+
+How to run it. Run `npm run check` first, so the panel reviews green code. Then run a
+consensus code review (expert `code-reviewer`) of `git diff master...HEAD` plus the goal,
 asking for correctness, regressions, missing tests and doc drift. Your host needs this
-checkout's MCP server (`node server/mcp/index.js`) and at least one working provider
-(a logged-in `codex` or `agy` CLI, or `XAI_API_KEY` / `OPENROUTER_API_KEY`):
+checkout's MCP server (`node server/mcp/index.js`) and at least one working provider (a
+logged-in `codex` or `agy` CLI, or `XAI_API_KEY` / `OPENROUTER_API_KEY`):
 
 - Claude Code: `/consensus` (you arbitrate, driven by `commands/consensus.md`).
 - Any other host: call the `consensus-step` MCP tool and arbitrate per
   `commands/consensus.md`, or call `consensus` for a server-side provider arbiter.
 
-Run `npm run check` first so the panel reviews green code. Fix every accepted CRITICAL
-issue and rerun until it converges; put the reason for each dismissed issue in the PR
-description. Skip only for `chore(release):` commits and doc-only typo fixes.
+Fix every accepted critical issue, push, and review again until it converges on the commit you
+will push.
+
+Record it. Post a pull request comment that starts with this line, using the full or short
+(7+ characters) head SHA and the session id the review returned:
+
+    consensus-review: <head-sha> <sessionId> converged
+
+Below that line, list every dismissed or deferred issue with its reason. The
+`consensus-review` status check (`.github/workflows/consensus-gate.yml`) reads these comments,
+and the `master` ruleset requires it: a pull request merges only with a maintainer's comment
+for its current head commit. Every new push makes the old comment stale.
+
+If you cannot run the review (no provider answers) or it does not converge, stop. Do not push,
+approve or merge. Tell the user what blocked it. When you ask the user to approve or merge,
+state the review result first; a merge question that does not name it breaks this rule.
 
 ## What stays out of this repo
 

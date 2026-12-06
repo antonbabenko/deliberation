@@ -1,0 +1,78 @@
+name: Consensus gate
+
+# Sets the `consensus-review` commit status on a pull request's head commit. The `master`
+# ruleset requires that status, so a pull request cannot merge until a maintainer posts a
+# comment that records a converged consensus review of its CURRENT head commit:
+#
+#   consensus-review: <head-sha (7+ chars)> <sessionId> converged
+#
+# Any push changes the head commit and turns the status back to failure. See AGENTS.md
+# "Cross-model review gate".
+#
+# Exempt, and nothing else: the release PR that automated-release.yml opens (head branch
+# release/next in this repository, title "chore(release): ..."), and a pull request a
+# maintainer labels `consensus-exempt` (doc-only typo fixes; agents never apply it).
+#
+# pull_request_target and issue_comment run this file from master with a write token. That
+# is safe here because the job never checks out or runs pull request code: it only reads
+# pull request metadata and comments through the API.
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled, ready_for_review]
+  issue_comment:
+    types: [created, edited, deleted]
+
+permissions:
+  statuses: write
+  pull-requests: read
+  issues: read
+
+concurrency:
+  group: consensus-gate-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: consensus-gate
+    if: github.event_name == 'pull_request_target' || github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set consensus-review status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          pr_json="$(gh api "repos/$REPO/pulls/$PR")"
+          head_sha="$(jq -r '.head.sha' <<<"$pr_json")"
+          head_ref="$(jq -r '.head.ref' <<<"$pr_json")"
+          head_repo="$(jq -r '.head.repo.full_name // ""' <<<"$pr_json")"
+          title="$(jq -r '.title' <<<"$pr_json")"
+          labels="$(jq -r '[.labels[].name] | join(",")' <<<"$pr_json")"
+
+          state=failure
+          desc="No converged consensus review recorded for ${head_sha:0:7}"
+          if [ "$head_repo" = "$REPO" ] && [ "$head_ref" = "release/next" ] && [[ "$title" == "chore(release):"* ]]; then
+            state=success; desc="Release PR: exempt"
+          elif [[ ",$labels," == *",consensus-exempt,"* ]]; then
+            state=success; desc="Exempted by a maintainer label"
+          else
+            # Only maintainers' comments count, so a contributor cannot certify their own PR.
+            found="$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
+              --jq '.[] | select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR") | .body' \
+              | grep -oiE '^consensus-review:[[:space:]]+[0-9a-f]{7,40}[[:space:]]+[^[:space:]]+[[:space:]]+converged' || true)"
+            while read -r _ sha session _; do
+              [ -n "${sha:-}" ] || continue
+              if [[ "$head_sha" == "${sha,,}"* ]]; then
+                state=success; desc="Converged consensus review ${session:0:8} for ${head_sha:0:7}"
+                break
+              fi
+            done <<<"$found"
+          fi
+
+          gh api -X POST "repos/$REPO/statuses/$head_sha" \
+            -f state="$state" -f context="consensus-review" -f description="$desc" \
+            -f target_url="https://github.com/$REPO/blob/master/AGENTS.md#cross-model-review-gate-required" >/dev/null
+          echo "$state: $desc"
