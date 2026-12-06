@@ -2,16 +2,25 @@ name: Consensus gate
 
 # Sets the `consensus-review` commit status on a pull request's head commit. The `master`
 # ruleset requires that status, so a pull request cannot merge until a maintainer posts a
-# comment that records a converged consensus review of its CURRENT head commit:
+# comment whose FIRST line records a converged consensus review of its CURRENT head commit,
+# by its full 40-character SHA:
 #
-#   consensus-review: <head-sha (7+ chars)> <sessionId> converged
+#   consensus-review: <full-head-sha> <sessionId> converged
 #
 # Any push changes the head commit and turns the status back to failure. See AGENTS.md
-# "Cross-model review gate".
+# "Cross-model review gate (REQUIRED)".
 #
-# Exempt, and nothing else: the release PR that automated-release.yml opens (head branch
-# release/next in this repository, title "chore(release): ..."), and a pull request a
-# maintainer labels `consensus-exempt` (doc-only typo fixes; agents never apply it).
+# Exemptions, and nothing else:
+# - The release PR. automated-release.yml posts the status itself, on the exact commit it
+#   pushed to release/next from master. This job never grants release/next, so any other
+#   commit on that branch has no status and cannot merge.
+# - A doc-only typo fix a maintainer exempts with a comment whose first line names the
+#   exact commit (agents never post it):
+#
+#     consensus-exempt: <full-head-sha> <reason>
+#
+# Any error after the head commit is known posts `error`, so a failed re-check never leaves
+# an older success standing.
 #
 # pull_request_target and issue_comment run this file from master with a write token. That
 # is safe here because the job never checks out or runs pull request code: it only reads
@@ -19,18 +28,21 @@ name: Consensus gate
 
 on:
   pull_request_target:
-    types: [opened, reopened, synchronize, edited, labeled, unlabeled, ready_for_review]
+    types: [opened, reopened, synchronize, ready_for_review]
   issue_comment:
     types: [created, edited, deleted]
 
 permissions:
   statuses: write
+  contents: read   # the release/next tip
   pull-requests: read
   issues: read
 
+# Serialized per PR, not cancelled: a cancelled run could still POST after a newer one. The
+# newest queued event replaces any older pending one, and every run recomputes from scratch.
 concurrency:
   group: consensus-gate-${{ github.event.pull_request.number || github.event.issue.number }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   gate:
@@ -49,30 +61,49 @@ jobs:
           head_sha="$(jq -r '.head.sha' <<<"$pr_json")"
           head_ref="$(jq -r '.head.ref' <<<"$pr_json")"
           head_repo="$(jq -r '.head.repo.full_name // ""' <<<"$pr_json")"
-          title="$(jq -r '.title' <<<"$pr_json")"
-          labels="$(jq -r '[.labels[].name] | join(",")' <<<"$pr_json")"
+
+          if [ "$head_repo" = "$REPO" ] && [ "$head_ref" = "release/next" ]; then
+            echo "release/next: the status comes from automated-release.yml only"; exit 0
+          fi
+          # Never touch the release commit's status from another PR that shares its SHA.
+          # A missing branch (404) means no release is open; any other error stops the run
+          # before it writes anything.
+          release_tip=""
+          if ! ref_json="$(gh api "repos/$REPO/git/ref/heads/release/next" 2>"$RUNNER_TEMP/ref.err")"; then
+            grep -q 'HTTP 404' "$RUNNER_TEMP/ref.err" || { cat "$RUNNER_TEMP/ref.err" >&2; exit 1; }
+          else
+            release_tip="$(jq -r '.object.sha' <<<"$ref_json")"
+          fi
+          if [ -n "$release_tip" ] && [ "$release_tip" = "$head_sha" ]; then
+            echo "head is the release/next tip: leaving its status to automated-release.yml"; exit 0
+          fi
+
+          post() {
+            gh api -X POST "repos/$REPO/statuses/$head_sha" \
+              -f state="$1" -f context="consensus-review" -f description="$2" \
+              -f target_url="https://github.com/$REPO/blob/master/AGENTS.md#cross-model-review-gate-required" >/dev/null
+          }
+          trap 'post error "Gate check failed; re-run the Consensus gate workflow" || true' ERR
+          # Withdraw any earlier success while this run decides (a comment may have been revoked).
+          post pending "Checking for a converged consensus review of ${head_sha:0:7}"
+
+          # Only maintainers' comments count, so a contributor cannot certify their own PR.
+          first_lines="$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
+            --jq '.[] | select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR") | (.body | split("\n")[0] | rtrimstr("\r"))')"
+          review_re='^consensus-review:[[:space:]]+([0-9a-f]{40})[[:space:]]+([^[:space:]]+)[[:space:]]+converged[[:space:]]*$'
+          exempt_re='^consensus-exempt:[[:space:]]+([0-9a-f]{40})[[:space:]]+[^[:space:]]'
 
           state=failure
           desc="No converged consensus review recorded for ${head_sha:0:7}"
-          if [ "$head_repo" = "$REPO" ] && [ "$head_ref" = "release/next" ] && [[ "$title" == "chore(release):"* ]]; then
-            state=success; desc="Release PR: exempt"
-          elif [[ ",$labels," == *",consensus-exempt,"* ]]; then
-            state=success; desc="Exempted by a maintainer label"
-          else
-            # Only maintainers' comments count, so a contributor cannot certify their own PR.
-            found="$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
-              --jq '.[] | select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR") | .body' \
-              | grep -oiE '^consensus-review:[[:space:]]+[0-9a-f]{7,40}[[:space:]]+[^[:space:]]+[[:space:]]+converged' || true)"
-            while read -r _ sha session _; do
-              [ -n "${sha:-}" ] || continue
-              if [[ "$head_sha" == "${sha,,}"* ]]; then
-                state=success; desc="Converged consensus review ${session:0:8} for ${head_sha:0:7}"
-                break
-              fi
-            done <<<"$found"
-          fi
+          while IFS= read -r line; do
+            if [[ "$line" =~ $review_re ]] && [ "${BASH_REMATCH[1]}" = "$head_sha" ]; then
+              state=success; desc="Converged consensus review ${BASH_REMATCH[2]:0:8} for ${head_sha:0:7}"; break
+            fi
+            if [[ "$line" =~ $exempt_re ]] && [ "${BASH_REMATCH[1]}" = "$head_sha" ]; then
+              state=success; desc="Exempted by a maintainer for ${head_sha:0:7}"; break
+            fi
+          done <<<"$first_lines"
 
-          gh api -X POST "repos/$REPO/statuses/$head_sha" \
-            -f state="$state" -f context="consensus-review" -f description="$desc" \
-            -f target_url="https://github.com/$REPO/blob/master/AGENTS.md#cross-model-review-gate-required" >/dev/null
+          post "$state" "$desc"
+          trap - ERR
           echo "$state: $desc"

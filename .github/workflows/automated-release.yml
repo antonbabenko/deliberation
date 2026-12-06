@@ -33,6 +33,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  statuses: write   # the consensus-review status on the release commit (see consensus-gate.yml)
 
 concurrency:
   group: release
@@ -42,8 +43,9 @@ jobs:
   release-pr:
     name: Open release PR
     runs-on: ubuntu-latest
-    # Loop guard: do not re-release the merged release commit.
-    if: ${{ github.event_name == 'workflow_dispatch' || !startsWith(github.event.head_commit.message, 'chore(release):') }}
+    # Loop guard: do not re-release the merged release commit. Master only: the release
+    # commit gets the consensus-review exemption, so it must never be cut from another branch.
+    if: ${{ github.ref == 'refs/heads/master' && (github.event_name == 'workflow_dispatch' || !startsWith(github.event.head_commit.message, 'chore(release):')) }}
     steps:
       - name: Checkout master
         uses: actions/checkout@v7
@@ -96,9 +98,17 @@ jobs:
         if: ${{ steps.changelog.outputs.skipped == 'false' }}
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          STATUS_TOKEN: ${{ github.token }}
           TAG: ${{ steps.changelog.outputs.tag }}
         run: |
           set -euo pipefail
+          # The release PR is exempt from the consensus review, but only for the exact commit
+          # this job pushed from master: consensus-gate.yml never grants release/next itself, so
+          # any other commit on that branch (a hand push) has no consensus-review status and
+          # cannot merge. The job runs on master only (see its `if`).
+          GH_TOKEN="$STATUS_TOKEN" gh api -X POST "repos/${GITHUB_REPOSITORY}/statuses/$(git rev-parse HEAD)" \
+            -f state=success -f context=consensus-review \
+            -f description="Release commit pushed by automated-release.yml: exempt" >/dev/null
           # Resolve only an OPEN PR for release/next. A leftover CLOSED PR from a
           # failed prior release must not hijack edit/merge (it errors with
           # "Pull request is closed"); create a fresh PR when none is open, and

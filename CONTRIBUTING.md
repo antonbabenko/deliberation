@@ -73,7 +73,8 @@ Details: [docs/dev/architecture.md](docs/dev/architecture.md).
 4. **Keep commits atomic** - One logical change per commit
 
 Every pull request also needs a `consensus-review` status before it can merge: a maintainer
-runs a cross-model consensus review of its head commit and records it in a comment (see
+runs a cross-model consensus review of its head commit and records it in a comment by the
+commit's full SHA (see
 [AGENTS.md](AGENTS.md#cross-model-review-gate-required)). You do not need to run it yourself;
 a push after the review needs a new one.
 
