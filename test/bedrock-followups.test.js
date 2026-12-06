@@ -159,3 +159,54 @@ test("BF10: the standalone OpenRouter bridge forwards a record's maxTokens on th
     assert.equal(bodies[1].max_tokens, 4096);
   } finally { child.kill(); server.close(); }
 });
+
+test("BF11: unified ask-openrouter sends the default record's maxTokens to the provider", async () => {
+  const { buildServer } = require("../server/mcp/index.js");
+  /** @type {any} */ let seen;
+  const openrouter = /** @type {any} */ ({ name: "openrouter", capabilities: { canImplement: false, fileUpload: false, multiTurn: false }, async health() { return { ok: true }; },
+    async ask(/** @type {any} */ req) { seen = req; return { provider: "openrouter", model: req.model, text: "ok", isError: false, ms: 1, reasoningEffort: null }; } });
+  const r = validateConfig({ version: 1, models: { m1: { provider: "openrouter", model: "a/b", maxTokens: 4096, default: true } } }, { OPENROUTER_API_KEY: "k" });
+  assert.equal(r.ok, true, r.error);
+  const srv = buildServer({ providers: [openrouter], getConfig: () => r.resolved });
+  await srv.handle({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ask-openrouter", arguments: { prompt: "q" } } });
+  assert.equal(seen.model, "a/b");
+  assert.equal(seen.maxTokens, 4096);
+});
+
+test("BF12: a keyless custom-apiBase OpenRouter provider passes the health probe and its record is dispatched", async () => {
+  const { probeHealth } = require("../server/mcp/index.js");
+  delete process.env.BF12_OR_KEY;
+  const openrouter = makeOpenAICompatibleProvider({ name: "openrouter", apiBase: "http://127.0.0.1:8000/v1", apiKeyEnv: "BF12_OR_KEY", keyOptional: isCustomApiBase("http://127.0.0.1:8000/v1"), resolveModel: () => "", bridge });
+  const { unhealthy } = await probeHealth([openrouter]);
+  const registry = makeRegistry(/** @type {any} */ ([openrouter]));
+  const sel = registry.selectForAskAll({ config: /** @type {any} */ ({ providers: {}, openrouter: { defaults: {}, models: [{ alias: "vllm", provider: "openrouter", model: "qwen" }] } }), expert: "", unhealthy });
+  assert.deepEqual(sel.providers.map((p) => p.name), ["openrouter:vllm"]);
+  assert.deepEqual(sel.unavailable, []);
+});
+
+test("BF13: through makeRuntime, a keyless custom apiBase is healthy and a call reaches it without a key", async () => {
+  const { makeRuntime } = require("../server/mcp/index.js");
+  /** @type {any} */ let auth = "unset";
+  const { server, base } = await mock((/** @type {any} */ body) => ({ choices: [{ message: { content: `answer from ${body.model}` } }] }));
+  server.on("request", (req) => { auth = req.headers.authorization; });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bf13-"));
+  const file = path.join(dir, "config.json");
+  fs.writeFileSync(file, JSON.stringify({ version: 1, providers: { openrouter: { enabled: true, apiBase: base } }, models: { vllm: { provider: "openrouter", model: "qwen" } } }));
+  const saved = { cfg: process.env.DELIBERATION_CONFIG, key: process.env.OPENROUTER_API_KEY };
+  process.env.DELIBERATION_CONFIG = file;
+  delete process.env.OPENROUTER_API_KEY;
+  try {
+    const rt = makeRuntime();
+    const openrouter = rt.providers.find((p) => p.name === "openrouter");
+    assert.ok(openrouter);
+    assert.deepEqual(await openrouter.health(), { ok: true });
+    const res = await openrouter.ask({ prompt: "q", model: "qwen" });
+    assert.equal(res.isError, false, res.message);
+    assert.equal(res.text, "answer from qwen");
+    assert.equal(auth, undefined, "no Authorization header without a key");
+  } finally {
+    if (saved.cfg === undefined) delete process.env.DELIBERATION_CONFIG; else process.env.DELIBERATION_CONFIG = saved.cfg;
+    if (saved.key !== undefined) process.env.OPENROUTER_API_KEY = saved.key;
+    server.close();
+  }
+});

@@ -189,6 +189,15 @@ These apply to every MCP host, not just Claude Code:
   `ask-one` and the standalone bridges return `errorKind: "disabled"` (not retried) without
   calling it, and the message names the key and config file that turn it back on. Read per call.
   `openrouter-list` still answers (it reads the config and calls nothing).
+- **Model records** - `providers.openrouter.defaults` (preset, reasoning efforts, temperature)
+  and a caller's `preset` apply to `provider: "openrouter"` records only; Ollama, LM Studio and
+  Bedrock records use their own fields. A record's `maxTokens` sets the output limit
+  (`max_completion_tokens` on Bedrock, `max_tokens` elsewhere); AWS documents at least 8192
+  for Amazon Ergo-1.0. An empty completion from any OpenAI-compatible provider
+  fails with `errorKind: "parse"` and names `finish_reason`. A record whose provider is
+  unhealthy (Bedrock with no key) is listed in `panel.unavailable` and takes no
+  `routing.maxFanout` slot; a keyless proxy behind `providers.openrouter.apiBase` counts as
+  healthy without `OPENROUTER_API_KEY`.
 - **OpenRouter presets** - set presets by ID via `providers.openrouter.preset`, `providers.openrouter.defaults.preset`, or `models.<id>.preset` (or pass `preset` directly) to apply upstream provider routing rules (such as price-based sorting to save cost, or automatic fallback routing) and parameter defaults.
 - **Retries** - a failed call is retried once, and only for `network`, `rate-limit` (waiting
   for the upstream's `Retry-After`), and `empty` (a provider that exited clean but returned a
