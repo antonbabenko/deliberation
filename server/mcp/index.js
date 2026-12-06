@@ -1800,6 +1800,7 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
           if (!req.model) req.model = matched.model;
           if (!req.preset && matched.preset) req.preset = matched.preset;
           if (!req.reasoningEffort && matched.reasoning_effort) req.reasoningEffort = matched.reasoning_effort;
+          if (req.maxTokens === undefined && matched.maxTokens !== undefined) req.maxTokens = matched.maxTokens;
         }
         if (!req.preset) {
           req.preset = or.preset || (or.defaults && or.defaults.preset);
@@ -1910,6 +1911,18 @@ function makeLineReader(srv, out) {
 }
 
 /**
+ * The OpenRouter bridge, adjusted for Bedrock's request shape: the output limit goes out as
+ * `max_completion_tokens`, and effort "none" omits `reasoning_effort` (as on the Grok
+ * provider), because models such as Amazon Ergo-1.0 answer 400 to "none".
+ * @param {any} bridge
+ */
+function bedrockBridge(bridge) {
+  return { ...bridge, callOpenRouter: (/** @type {any} */ a) => bridge.callOpenRouter({
+    ...a, maxTokensParam: "max_completion_tokens", reasoningEffort: a.reasoningEffort === "none" ? undefined : a.reasoningEffort,
+  }) };
+}
+
+/**
  * The composition root: config reader, the four providers wired to their bridges, and the
  * session store dir. Shared by the stdio server and the dashboard's health endpoint.
  * @param {{getServer?: () => any}} [opts]  getServer returns the built MCP server (for codex login dialogs), or null
@@ -1922,7 +1935,7 @@ function makeRuntime({ getServer = () => null } = {}) {
   const { makeGeminiProvider, makeGeminiApiProvider } = require("../../core/providers/gemini.js");
   const { makeCodexProvider } = require("../../core/providers/codex.js");
   const configMod = /** @type {any} */ (require("../openrouter/config.js"));
-  const { makeConfigReader, DEFAULT_API_BASE, DEFAULT_API_KEY_ENV } = configMod;
+  const { makeConfigReader, DEFAULT_API_BASE, DEFAULT_API_KEY_ENV, isCustomApiBase } = configMod;
   const reader = makeConfigReader(require("../../core/paths.js").resolveConfigPath());
   /** @returns {any} */
   const getConfig = () => (reader.get().resolved || { providers: {}, openrouter: {} });
@@ -1996,6 +2009,9 @@ function makeRuntime({ getServer = () => null } = {}) {
       name: "openrouter",
       apiBase: initialOr.apiBase || DEFAULT_API_BASE,
       apiKeyEnv: DEFAULT_API_KEY_ENV,
+      // A keyless proxy (vLLM, ...) behind providers.openrouter.apiBase stays healthy without
+      // OPENROUTER_API_KEY; OpenRouter itself still needs it.
+      keyOptional: isCustomApiBase(initialOr.apiBase || DEFAULT_API_BASE),
       resolveModel: (req) => {
         if (req.model !== undefined) return req.model;
         const or = getConfig().openrouter;
@@ -2039,7 +2055,7 @@ function makeRuntime({ getServer = () => null } = {}) {
       apiKeyEnv: (initialProviders.bedrock && initialProviders.bedrock.apiKeyEnv) || "AWS_BEARER_TOKEN_BEDROCK",
       reasoningParam: "reasoning_effort",
       resolveModel: (req) => req.model || "",
-      bridge: require("../openrouter/index.js"),
+      bridge: bedrockBridge(require("../openrouter/index.js")),
       timeoutMs: providerTimeout("bedrock"),
     }),
   ];
@@ -2078,7 +2094,7 @@ function startStdio() {
   }
 }
 
-module.exports = { buildServer, toolList, makeLineReader, makeRuntime, probeHealth };
+module.exports = { buildServer, toolList, makeLineReader, makeRuntime, probeHealth, bedrockBridge };
 
 // After module.exports: the dashboard requires this module back, and must see its exports.
 // That circular require makes esbuild wrap this entry in the npm bundle, where `module` is the

@@ -566,6 +566,9 @@ function resolveModels(modelsRaw) {
     if (m.temperature !== undefined && !(typeof m.temperature === "number" && Number.isFinite(m.temperature))) {
       addInvalid(i, id, `models["${id}"] temperature must be a finite number`); continue;
     }
+    if (m.maxTokens !== undefined && !(Number.isInteger(m.maxTokens) && m.maxTokens > 0)) {
+      addInvalid(i, id, `models["${id}"] maxTokens must be a positive integer`); continue;
+    }
     if (m.default !== undefined && typeof m.default !== "boolean") {
       addInvalid(i, id, `models["${id}"] default must be a boolean`); continue;
     }
@@ -591,6 +594,7 @@ function resolveModels(modelsRaw) {
       consensus_reasoning_effort: typeof m.consensusReasoningEffort === "string" ? m.consensusReasoningEffort.trim() : undefined,
       timeout: m.timeout,
       temperature: m.temperature,
+      maxTokens: m.maxTokens,
       apiBase: m.apiBase,
       apiKeyEnv: m.apiKeyEnv,
     });
@@ -762,7 +766,22 @@ function makeConfigReader(filePath, env = process.env) {
   };
 }
 
+/**
+ * True when `apiBase` is a keyless endpoint other than OpenRouter itself: an http(s) URL
+ * with a hostname that is not openrouter.ai (any case, trailing dots ignored). Anything
+ * else - unparseable, hostless, another scheme, any spelling of openrouter.ai - needs the key.
+ * @param {unknown} apiBase
+ */
+function isCustomApiBase(apiBase) {
+  if (typeof apiBase !== "string") return false;
+  let u;
+  try { u = new URL(apiBase); } catch { return false; }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+  const host = u.hostname.toLowerCase().replace(/\.+$/, "");
+  return host !== "" && host !== "openrouter.ai";
+}
+
 module.exports = {
   validateConfig, makeConfigReader, resolveSessions, resolveDashboard, EXPERT_KEYS, RESERVED_ALIAS,
-  DEFAULT_API_BASE, DEFAULT_API_KEY_ENV, BUILTIN_OPENROUTER_MODELS,
+  DEFAULT_API_BASE, DEFAULT_API_KEY_ENV, BUILTIN_OPENROUTER_MODELS, isCustomApiBase,
 };

@@ -58,6 +58,7 @@ function keyFor(providerName, req) {
     req.cwd || "",
     req.tool || "", req.expert || "", req.provenance?.configId || "",
     typeof req.temperature === "number" ? req.temperature : "",
+    typeof req.maxTokens === "number" ? req.maxTokens : "",
     req.developerInstructions || "",
     req.prompt || "",
     files,

@@ -23,6 +23,7 @@ function resolveSettings(name,cfg={},req={},env=process.env) {
     askEffort:effort??'inherited / unknown',consensusEffort:(agy?fused:consensus)??'inherited / unknown',
     effortSource:agy?(fused?'model pin':'CLI inherited / unknown'):alias||c.reasoningEffort||c.consensusReasoningEffort||base==='openrouter'?'config/default resolution':base==='grok'?'environment / built-in':geminiApi?'request / API default':'CLI inherited / unknown',
     temperature:req.temperature??alias?.temperature??(base==='openrouter'?d.temperature:undefined),
+    maxTokens:req.maxTokens??alias?.maxTokens,
     timeoutMs:req.timeoutMs??alias?.timeout??provider.timeout??cfg.providers?.defaults?.timeout??(base==='openrouter'?d.timeout:undefined)??(base==='codex'?600000:base==='gemini'?300000:180000)};
 }
 /** @param {any} cfg @param {any} startup */

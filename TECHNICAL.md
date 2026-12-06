@@ -1131,10 +1131,18 @@ are not globalized):
 | `timeout` | number (ms) | from `providers.defaults.timeout` | Per-call wall-time ceiling in ms |
 
 Bedrock rejects OpenRouter's `reasoning: { effort }` object, so this provider sends the flat
-`reasoning_effort` field, as the Gemini API path does. The value passes through unchanged, so
-a model's own range applies: Amazon Ergo-1.0 takes `low` to `max` and answers `400` to
-`none`. Errors are labelled `Bedrock API error <status>`. A record whose `apiKeyEnv` is unset
-is reported in `panel.unavailable` and never dispatched.
+`reasoning_effort` field, as the Gemini API path does. Other values pass through unchanged, so
+a model's own range applies (Amazon Ergo-1.0 takes `low` to `max`); `none` omits the field, as
+on the Grok provider, because Ergo answers `400` to it. A record's `maxTokens` goes out as
+`max_completion_tokens`, and each Bedrock request reserves that whole limit against the
+account quota. Errors are labelled `Bedrock API error <status>`. A record whose `apiKeyEnv` is
+unset is reported in `panel.unavailable` and never dispatched, and it does not take a
+`routing.maxFanout` slot.
+
+An empty completion is an error for every OpenAI-compatible provider (OpenRouter, Ollama,
+LM Studio, Bedrock, the Gemini API): a reply whose text is empty or only whitespace fails with
+`errorKind: "parse"` and names `finish_reason`, and on `finish_reason: "length"` the message
+says to raise `maxTokens`.
 
 **`models` record fields** (the map key is the record id, matching `^[a-z0-9-]+$` and not
 the reserved `openrouter-default`):
@@ -1150,6 +1158,7 @@ the reserved `openrouter-default`):
 | `consensusReasoningEffort` | string | from `defaults` | Per-record override for consensus calls |
 | `timeout` | number (ms) | from `defaults` | Per-record override |
 | `temperature` | number | from `defaults` | Per-record override |
+| `maxTokens` | positive integer | absent (endpoint default) | Output limit: `max_tokens` on OpenRouter, Ollama and LM Studio, `max_completion_tokens` on Bedrock. A bad value rejects only this record |
 | `apiBase` | string | from `provider` | Standalone bridge only; ignored by unified server |
 | `apiKeyEnv` | string | from `provider` | Standalone bridge only; ignored by unified server |
 
@@ -1278,10 +1287,13 @@ resolved record and on `defaults`. `temperature` and `timeout` pass through unch
 
 **Which params apply on which path:** the unified `/ask-all`, `/consensus`, and the
 `{ model: <id> }` arbiter path apply a record's per-model `reasoningEffort`, `temperature`,
-and `timeout` (forwarded with arg-wins precedence by `pinAlias` in `core/registry.js`). A
-record's per-model `apiBase` and the `providers.openrouter.defaults` block apply only on the
+`maxTokens` and `timeout` (forwarded with arg-wins precedence by `pinAlias` in
+`core/registry.js`). The `providers.openrouter.defaults` block (preset, efforts, temperature)
+and a caller's `preset` apply to `provider: "openrouter"` records only; an Ollama, LM Studio or
+Bedrock record uses its own fields. A record's per-model `apiBase` applies only on the
 standalone `/ask-openrouter` bridge path, because the unified server's OpenRouter provider
-fixes `apiBase` / `apiKeyEnv` at construction. That is a pre-existing limitation, not a goal
+fixes `apiBase` / `apiKeyEnv` at construction. When that `apiBase` is not OpenRouter itself (a
+keyless vLLM, say), the provider counts as healthy without `OPENROUTER_API_KEY`. That is a pre-existing limitation, not a goal
 of the arbiter feature.
 
 ### Routing
