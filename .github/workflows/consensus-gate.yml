@@ -65,9 +65,9 @@ jobs:
           if [ "$head_repo" = "$REPO" ] && [ "$head_ref" = "release/next" ]; then
             echo "release/next: the status comes from automated-release.yml only"; exit 0
           fi
-          # Never touch the release commit's status from another PR that shares its SHA.
-          # A missing branch (404) means no release is open; any other error stops the run
-          # before it writes anything.
+          # Never touch the release commit's status from another PR that shares its SHA. A
+          # missing branch (404) means no release is open. Any other error stops the run
+          # WITHOUT a write: until the tip is known, this head might be the release commit.
           release_tip=""
           if ! ref_json="$(gh api "repos/$REPO/git/ref/heads/release/next" 2>"$RUNNER_TEMP/ref.err")"; then
             grep -q 'HTTP 404' "$RUNNER_TEMP/ref.err" || { cat "$RUNNER_TEMP/ref.err" >&2; exit 1; }
@@ -83,7 +83,10 @@ jobs:
               -f state="$1" -f context="consensus-review" -f description="$2" \
               -f target_url="https://github.com/$REPO/blob/master/AGENTS.md#cross-model-review-gate-required" >/dev/null
           }
+          # From here on, any failure posts `error`, so a failed re-check never leaves an older
+          # success standing.
           trap 'post error "Gate check failed; re-run the Consensus gate workflow" || true' ERR
+
           # Withdraw any earlier success while this run decides (a comment may have been revoked).
           post pending "Checking for a converged consensus review of ${head_sha:0:7}"
 
@@ -103,6 +106,16 @@ jobs:
               state=success; desc="Exempted by a maintainer for ${head_sha:0:7}"; break
             fi
           done <<<"$first_lines"
+
+          # A commit status is per commit, not per PR: grant it only when no other open PR in
+          # this repository has the same head commit, so one PR's review cannot pass another.
+          if [ "$state" = success ]; then
+            others="$(gh api --paginate "repos/$REPO/commits/$head_sha/pulls" \
+              --jq ".[] | select(.state == \"open\" and .head.sha == \"$head_sha\" and .base.repo.full_name == \"$REPO\" and .number != $PR) | .number")"
+            if [ -n "$others" ]; then
+              state=failure; desc="Head commit is also the head of open PR(s) $(echo $others | tr ' ' ','); close the duplicates, then re-run this check"
+            fi
+          fi
 
           post "$state" "$desc"
           trap - ERR
