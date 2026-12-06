@@ -373,6 +373,7 @@ module.exports = {
   providerEnabled,
   disabledMessage,
   toErrorResult,
+  PROVIDER_LABELS,
   plainMessage,
   parseRetryAfterMs,
   classifyFetchFailure,

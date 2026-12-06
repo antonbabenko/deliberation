@@ -69,3 +69,49 @@ test("BR3: bedrock health fails without its key env var", async () => {
 test("BR4: leverFor maps bedrock:<alias> to its model record", () => {
   assert.deepEqual(leverFor("bedrock:gpt-bedrock"), { kind: "local", alias: "gpt-bedrock" });
 });
+
+test("BR5: an unhealthy bedrock provider puts its records in unavailable, not in the dispatch list", () => {
+  const { makeRegistry } = require("../core/registry.js");
+  const stub = (/** @type {string} */ name) => ({ name, capabilities: {}, health: async () => ({ ok: true }), ask: async () => ({}) });
+  const registry = makeRegistry(/** @type {any} */ ([stub("bedrock"), stub("ollama")]));
+  const config = /** @type {any} */ ({
+    providers: {},
+    openrouter: { defaults: {}, models: [
+      { alias: "ergo", provider: "bedrock", model: "global.amazon.ergo-1.0", askAll: true, consensus: true },
+      { alias: "local", provider: "ollama", model: "llama3.3:70b", askAll: true, consensus: true },
+    ] },
+  });
+  const unhealthy = new Map([["bedrock", "AWS_BEARER_TOKEN_BEDROCK unset"]]);
+  for (const sel of [registry.selectForAskAll({ config, expert: "", unhealthy }), registry.selectForConsensus({ config, expert: "", unhealthy })]) {
+    assert.deepEqual(sel.providers.map((p) => p.name), ["ollama:local"]);
+    assert.deepEqual(sel.unavailable, [{ name: "bedrock:ergo", reason: "AWS_BEARER_TOKEN_BEDROCK unset" }]);
+  }
+});
+
+test("BR6: a Bedrock API error names Bedrock, not OpenRouter; Ergo ids and xhigh effort pass through", async () => {
+  /** @type {any} */ let captured = null;
+  const server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => { body += c; });
+    req.on("end", () => {
+      captured = JSON.parse(body);
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ message: "The provided model identifier is invalid." }));
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", () => r(undefined)));
+  const port = /** @type {any} */ (server.address()).port;
+  try {
+    const provider = makeOpenAICompatibleProvider({
+      name: "bedrock", apiBase: `http://127.0.0.1:${port}/openai/v1`, apiKeyEnv: "",
+      reasoningParam: "reasoning_effort", resolveModel: (r) => r.model || "", bridge,
+    });
+    const res = await provider.ask({ prompt: "hello", model: "global.amazon.ergo-1.0", reasoningEffort: "xhigh" });
+    assert.equal(res.isError, true);
+    assert.match(res.message, /^Bedrock API error 400/);
+    assert.equal(captured.model, "global.amazon.ergo-1.0");
+    assert.equal(captured.reasoning_effort, "xhigh");
+  } finally {
+    server.close();
+  }
+});

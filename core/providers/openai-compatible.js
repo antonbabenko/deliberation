@@ -2,7 +2,7 @@
 /** @typedef {import("../types.js").Provider} Provider */
 /** @typedef {import("../types.js").DelegationRequest} DelegationRequest */
 const crypto = require("node:crypto");
-const { toErrorResult } = require("../provider.js");
+const { toErrorResult, PROVIDER_LABELS } = require("../provider.js");
 
 // Cap the in-memory session map so a long-running server cannot leak unbounded
 // conversation history. Oldest (insertion-order) entry is evicted past the cap.
@@ -69,7 +69,7 @@ function makeOpenAICompatibleProvider(opts) {
         const { text, usage } = await bridge.callOpenRouter({
           apiBase, apiKey: (req && req.apiKey) || (apiKeyEnv ? process.env[apiKeyEnv] : undefined), model, preset,
           messages: bridge.buildMessages(turns),
-          reasoningEffort: req.reasoningEffort, reasoningParam, temperature: req.temperature,
+          reasoningEffort: req.reasoningEffort, reasoningParam, temperature: req.temperature, label: PROVIDER_LABELS[name] || name,
           timeoutMs: typeof req.timeoutMs === "number" && req.timeoutMs > 0 ? req.timeoutMs : defaultTimeoutMs,
           hostBudgetRemainingMs: req.hostBudgetRemainingMs,signal:req.signal,
         });
