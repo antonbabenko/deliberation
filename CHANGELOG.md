@@ -1,3 +1,10 @@
+## [4.7.0](https://github.com/antonbabenko/deliberation/compare/v4.6.4...v4.7.0) (2026-12-06)
+
+
+### Features
+
+* add Amazon Bedrock provider ([#310](https://github.com/antonbabenko/deliberation/issues/310)) ([9a429de](https://github.com/antonbabenko/deliberation/commit/9a429de31cf6ba79caf6d73e981985c1403b3e27))
+
 ## [4.6.4](https://github.com/antonbabenko/deliberation/compare/v4.6.3...v4.6.4) (2026-11-27)
 
 
@@ -25,16 +32,4 @@
 ### Bug Fixes
 
 * **mcp:** refuse calls to a provider disabled in config ([#295](https://github.com/antonbabenko/deliberation/issues/295)) ([c8cf5f9](https://github.com/antonbabenko/deliberation/commit/c8cf5f91a85ca359e2e099d43ca433281c8a99a1))
-
-## [4.6.0](https://github.com/antonbabenko/deliberation/compare/v4.5.0...v4.6.0) (2026-11-18)
-
-
-### Features
-
-* **kiro:** ship the Power in the Agent Plugins format ([#290](https://github.com/antonbabenko/deliberation/issues/290)) ([046db3e](https://github.com/antonbabenko/deliberation/commit/046db3e4d6c217e8026646f5cd1de8fbe23d00e4))
-
-
-### Bug Fixes
-
-* **release:** bump the root plugin.json version in the release commit ([#292](https://github.com/antonbabenko/deliberation/issues/292)) ([6829173](https://github.com/antonbabenko/deliberation/commit/68291736597619b4a03cd3b054540aba8f30d41e))
 
