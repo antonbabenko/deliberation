@@ -1,3 +1,10 @@
+## [4.8.0](https://github.com/antonbabenko/deliberation/compare/v4.7.1...v4.8.0) (2026-12-07)
+
+
+### Features
+
+* let file-blind consensus voices read the files under review ([#316](https://github.com/antonbabenko/deliberation/issues/316)) ([0f4451d](https://github.com/antonbabenko/deliberation/commit/0f4451d3f3a5d6c83b0cd96c2a000707180ecdb2))
+
 ## [4.7.1](https://github.com/antonbabenko/deliberation/compare/v4.7.0...v4.7.1) (2026-12-06)
 
 
@@ -25,11 +32,4 @@
 ### Bug Fixes
 
 * **gemini:** drop CLAUDE_PLUGIN_ROOT and CLAUDE_PLUGIN_DATA from the agy env ([#305](https://github.com/antonbabenko/deliberation/issues/305)) ([5a9d0a6](https://github.com/antonbabenko/deliberation/commit/5a9d0a6ce7b9c506e926693503c30783347bd74d))
-
-## [4.6.2](https://github.com/antonbabenko/deliberation/compare/v4.6.1...v4.6.2) (2026-11-21)
-
-
-### Bug Fixes
-
-* **gemini:** redirect npm cache and XDG dirs inside macOS Seatbelt sandbox ([#300](https://github.com/antonbabenko/deliberation/issues/300)) ([3db40ed](https://github.com/antonbabenko/deliberation/commit/3db40edef652a21fb85e9b1d4f7cce9aa3f39ff9))
 
