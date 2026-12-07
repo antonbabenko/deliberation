@@ -144,8 +144,12 @@ to get a merge through.
 How to run it. Run `npm run check` first, so the panel reviews green code. Then run a
 consensus code review (expert `code-reviewer`) of `git diff master...HEAD` plus the goal,
 asking for correctness, regressions, missing tests and doc drift. Write the diff to
-`.review/pr.diff` (gitignored) and pass it with the changed files as `init` `files`; not
-under `.git/`, which Gemini cannot read (see `commands/consensus.md`). Your host needs this
+`.review/pr.diff` (gitignored; not under `.git/`, which Gemini cannot read, see
+`commands/consensus.md`) and pass it as the required `init` `files` entry. Add changed
+source files only while they fit the limits (20 files, 256 KiB each, 1 MiB total) and
+leave out deleted paths. If the diff is over 256 KiB, split it by path into
+`.review/pr-1.diff`, `.review/pr-2.diff`, ... so the parts together cover the whole diff,
+and pass every part. Your host needs this
 checkout's MCP server (`node server/mcp/index.js`) and at least one working provider (a
 logged-in `codex` or `agy` CLI, or `XAI_API_KEY` / `OPENROUTER_API_KEY`):
 
@@ -161,7 +165,9 @@ Record it. Post a pull request comment whose first line is exactly this, with th
 
     consensus-review: <full-head-sha> <sessionId> converged
 
-Below that line, list every dismissed or deferred issue with its reason. The
+Below that line, list every dismissed or deferred issue with its reason. The review counts
+only if at least one approving voice has `sawFiles: true` on the converging round; name any
+voice in that round's `fileBlind` list below the line too. The
 `consensus-review` status check (`.github/workflows/consensus-gate.yml`) reads these comments,
 and the `master` ruleset requires it: a pull request merges only with a maintainer's comment
 for its current head commit. Every new push makes the old comment stale.
