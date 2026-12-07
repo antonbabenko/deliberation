@@ -1183,9 +1183,17 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
    * @param {any} state
    * @returns {{state:any, blindPrompt:string}}
    */
-  function enterBlind(state) {
+  /**
+   * @param {any} state
+   * @param {{root:string, paths:string[]}|null} [review]  the loop's files under review: the host's
+   *   blind verdict must be written from them too, not from the plan text alone
+   */
+  function enterBlind(state, review) {
     const { peerPrompt, blindPrompt } = loop.prepareRound(state);
-    return { state: { ...state, peerPrompt }, blindPrompt };
+    const files = review && review.paths.length
+      ? `Files under review (root: ${review.root}):\n${review.paths.map((p) => `- ${p}`).join("\n")}\nOpen and read each of these files before you write your blind verdict.\n\n`
+      : "";
+    return { state: { ...state, peerPrompt }, blindPrompt: files + blindPrompt };
   }
 
   /**
@@ -1272,6 +1280,8 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
     return res.map((r, i) => {
       if (r.isError) return { sawFiles: false, fileNotes: [] };
       if (!selected[i]) return { sawFiles: false, fileNotes: [] };
+      // A read-only run that changed the workspace is tainted: its review is no coverage evidence.
+      if (/** @type {any} */ (r).workspaceMutated) return { sawFiles: false, fileNotes: [] };
       // Fail closed: only an explicit walker counts as having read the files itself.
       const walker = !!(selected[i].capabilities && selected[i].capabilities.walksFilesystem === true);
       if (walker) return { sawFiles: true, fileNotes: [] };
@@ -1327,7 +1337,7 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
         const quorumFloor = Math.max(1, Math.min(allCandidates.length, configuredQuorum));
         const originalPrompt = typeof args.prompt === "string" ? args.prompt : "";
         let state = loop.initConsensusLoop({ plan: originalPrompt, expert: args.expert, arbiterMode: "host", maxRounds, quorumFloor });
-        const entered = enterBlind(state);
+        const entered = enterBlind(state, review);
         const sid = sessions.newSessionId();
         // Stash the ORIGINAL prompt so a terminal record's `question` is the original
         // plan, not the final revision (currentPlan is overwritten each round). Rides
@@ -1450,7 +1460,8 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
             // Retain the raw response `text` on the in-memory loop result so a terminal
             // persist can store it WHEN sessions.captureText is on (persistRun gates it;
             // the wire `opinions` mapping below omits text, so it never leaves the loop).
-            : { ...parseReview(typeof r.text === "string" ? r.text : ""), source: r.provider,provenance:r.provenance,cached:r.cached, isError: false, text: typeof r.text === "string" ? r.text : undefined, model: r.model, reasoningEffort: r.reasoningEffort ?? null, ms: r.ms }
+            : { ...parseReview(typeof r.text === "string" ? r.text : ""), source: r.provider,provenance:r.provenance,cached:r.cached, isError: false, text: typeof r.text === "string" ? r.text : undefined, model: r.model, reasoningEffort: r.reasoningEffort ?? null, ms: r.ms,
+              ...(/** @type {any} */ (r).workspaceMutated ? { workspaceMutated: true } : {}) }
         );
         const next = loop.addOpinions(cur, results);
         loopStore.put(sid, { ...next, initialPeerNames, announcedDropped: announced.concat(newlyDropped) });
@@ -1472,7 +1483,8 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
           // returns every round. Such a voice carries a bounded excerpt of its text instead.
           // sawFiles is a flag for the arbiter only; quorum and convergence ignore it.
           opinions: results.map((r, i) => ({ source: r.source, isError: r.isError, errorKind: r.errorKind, ...(r.isError && r.message ? { message: r.message } : {}), verdict: r.verdict, criticalIssues: r.criticalIssues, ...(dissentExcerpt(r) ? { excerpt: dissentExcerpt(r) } : {}), model: r.model, reasoningEffort: r.reasoningEffort, ms: r.ms,
-            sawFiles: seen[i].sawFiles, ...(seen[i].fileNotes.length ? { fileNotes: seen[i].fileNotes } : {}) })),
+            sawFiles: seen[i].sawFiles, ...(seen[i].fileNotes.length ? { fileNotes: seen[i].fileNotes } : {}),
+            ...(/** @type {any} */ (r).workspaceMutated ? { workspaceMutated: true, warning: "this voice changed the workspace during a read-only run; treat its review as tainted (check git status)" } : {}) })),
           // Non-errored voices that did not see the files under review (all blind voices when there are none).
           fileBlind: results.filter((r, i) => !r.isError && !seen[i].sawFiles).map((r) => r.source),
           // Peers the breaker has removed. Reported so the panel can say so ONCE
@@ -1530,7 +1542,7 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
           if (taken && cur.journaled) endStepRun(sid, advanced, { status: "unresolved", finalReport });
           return { sessionId: id || undefined, loopSessionId: sid, persisted, ...(errorCode ? { persistError: errorCode } : {}), status: "unresolved", converged: false, confidence, finalReport };
         }
-        const entered = enterBlind(advanced);
+        const entered = enterBlind(advanced, Array.isArray(cur.reviewFiles) && cur.reviewFiles.length ? { root: cur.reviewRoot, paths: cur.reviewFiles } : null);
         // Re-stash originalPrompt EXPLICITLY across the revision loop-back (defensive,
         // mirrors the peerPrompt pin in record_blind) so a future pure-machine refactor
         // can't silently drop it and persist a revised plan as `question`.

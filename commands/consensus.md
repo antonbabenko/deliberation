@@ -136,7 +136,8 @@ in-memory `LoopState` for that `sessionId` may be gone, so recover by re-running
 
 2. **Commit the blind verdict BEFORE revealing the panel.** In a message of its OWN,
    BEFORE the message that calls `record_blind`, Claude writes its own verdict from the
-   returned `blindPrompt` only (it has not seen any reviewer output). Use the strict
+   returned `blindPrompt` only (it has not seen any reviewer output). When `blindPrompt`
+   lists files under review, open and read each listed file first and judge them too. Use the strict
    shape so it is comparable to the panel:
    ```
    **Verdict**: APPROVE | REQUEST CHANGES | REJECT

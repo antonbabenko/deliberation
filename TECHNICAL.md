@@ -1926,7 +1926,11 @@ is full, reports the block undelivered.
 `sawFiles`: `false` for an errored voice; `true` for a walker (`walksFilesystem: true`);
 for any other voice, `true` only when every expected review id has a row with
 `delivered: true` (a missing row counts as undelivered; orientation rows never count).
-Without review files, walkers are `true` and all other voices `false`. On the server-side
+Without review files, walkers are `true` and all other voices `false`. A voice whose
+read-only run changed the workspace (`workspaceMutated: true`, from Gemini on `agy`) is
+`sawFiles: false` and carries `workspaceMutated` and a `warning`; its vote still counts toward
+convergence. When the loop has review files, the host's `blindPrompt` (from `init` and each
+`submit_revision`) lists the root and the paths and asks the host to read them first. On the server-side
 `consensus` tool, each parsed opinion keeps its `fileNotes`, and the arbiter's prompt names
 the files a voice did not receive, outside the critical issues (at most 5 paths, then "and
 N more", inside the per-peer size cap). The standalone OpenRouter and Grok tools also add one

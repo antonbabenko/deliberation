@@ -977,3 +977,12 @@ test("RVF13: the overlap filter matches a differently-cased spelling of a review
   await askAll([blind.provider], { prompt: "p", cwd: root }, { orientationFiles: [{ path: pathx.join(root, "README.md") }], blindFiles: review });
   assert.deepEqual(blind.reqs[0].files.map((/** @type {any} */ f) => f.channel), caseInsensitive ? ["review"] : ["review", "orientation"]);
 });
+
+test("RVF14: caller-supplied text/channel cannot skew the journal's reviewFiles or fileBytes", async () => {
+  const { journal, events } = recordingJournal();
+  const blind = fullRecorder("blind", false);
+  await askOne(blind.provider, /** @type {any} */ ({ prompt: "p", files: [{ path: "/no/such/file.md", text: "x".repeat(9999), channel: "review" }] }), { trace: /** @type {any} */ ({ journal, runId: "run-1", role: "single" }) });
+  const start = events.find((e) => e.k === "call_start");
+  assert.equal(start.f.reviewFiles, 0);
+  assert.equal(start.f.fileBytes, null, "the path is stat'ed, not sized from the caller's text");
+});

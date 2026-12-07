@@ -171,6 +171,7 @@ Below that line, list every dismissed or deferred issue with its reason. The rev
 only if, on the converging round, at least one APPROVE came from a voice with `sawFiles: true`
 (for a file-blind voice that means every diff part was delivered; for Codex or agy-backed
 Gemini it means the paths were listed and the voice can read them, not proof that it did).
+A vote flagged `workspaceMutated: true` (an advisory run that changed the workspace) does not count.
 Name any voice in that round's `fileBlind` list below the line too. The
 `consensus-review` status check (`.github/workflows/consensus-gate.yml`) reads these comments,
 and the `master` ruleset requires it: a pull request merges only with a maintainer's comment

@@ -281,13 +281,15 @@ function requestSize(req) {
   let bytes = files.length > MAX_SIZED_FILES ? null : 0;
   for (const f of bytes === null ? [] : files) {
     // A review block is sent from memory: its size is its text, not a stat.
-    if (f && typeof f.text === "string") { bytes = /** @type {number} */ (bytes) + Buffer.byteLength(f.text); continue; }
+    // In-memory size only for a server-made review block; a caller's `text` is never counted.
+    if (f && /** @type {any} */ (f)[REVIEW_BLOCK] === true && typeof f.text === "string") { bytes = /** @type {number} */ (bytes) + Buffer.byteLength(f.text); continue; }
     const p = f && /** @type {any} */ (f).path;
     if (typeof p !== "string" || /** @type {any} */ (f).dir !== undefined) { bytes = null; break; }
     try { bytes = /** @type {number} */ (bytes) + fs.statSync(path.resolve(req.cwd || process.cwd(), p)).size; } catch { bytes = null; break; }
   }
-  const count = (/** @type {string} */ ch) => files.filter((f) => f && f.channel === ch).length;
-  return { promptChars: typeof req.prompt === "string" ? req.prompt.length : null, fileCount: files.length, orientationFiles: count("orientation"), reviewFiles: count("review"), fileBytes: bytes };
+  // Review blocks are counted by the server's marker, never by a caller-settable `channel`.
+  return { promptChars: typeof req.prompt === "string" ? req.prompt.length : null, fileCount: files.length,
+    orientationFiles: files.filter((f) => f && f.channel === "orientation").length, reviewFiles: files.filter((f) => f && /** @type {any} */ (f)[REVIEW_BLOCK] === true).length, fileBytes: bytes };
 }
 
 /**

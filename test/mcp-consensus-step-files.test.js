@@ -352,3 +352,36 @@ test("CSF17: files: [] on a non-init action is not files-init-only; a non-empty 
   assert.equal((await step(srv, { action: "record_blind", sessionId: sid, blindVerdict: "APPROVE", files: [] })).status, "await_peers");
   assert.equal((await step(srv, { action: "dispatch_peers", sessionId: sid, files: [{ path: "x" }] })).error, "files-init-only");
 });
+
+test("CSF18: a vote that mutated the workspace carries workspaceMutated + a warning, is sawFiles false and in fileBlind", async () => {
+  const root = repo();
+  const agy = { name: "gemini", capabilities: { walksFilesystem: true }, async health() { return { ok: true }; },
+    async ask() { return { provider: "gemini", model: "m", isError: false, text: APPROVE, ms: 1, workspaceMutated: true }; } };
+  const walker = fake("codex", { walks: true });
+  const srv = buildServer({ providers: [walker.provider, /** @type {any} */ (agy)], getConfig: () => baseConfig() });
+  const sid = await ready(srv, { cwd: root, files: FILES });
+  const dp = await step(srv, { action: "dispatch_peers", sessionId: sid });
+  const by = Object.fromEntries(dp.opinions.map((/** @type {any} */ o) => [o.source, o]));
+  assert.equal(by.gemini.workspaceMutated, true);
+  assert.match(by.gemini.warning, /changed the workspace/);
+  assert.equal(by.gemini.sawFiles, false);
+  assert.equal(by.gemini.verdict, "APPROVE", "the vote itself is unchanged");
+  assert.equal(by.codex.workspaceMutated, undefined);
+  assert.deepEqual(dp.fileBlind, ["gemini"]);
+});
+
+test("CSF19: the host blindPrompt lists the root and paths with a read instruction (init and next round); no files -> unchanged", async () => {
+  const root = repo();
+  const srv = buildServer({ providers: [fake("grok", { reply: "**Verdict**: REQUEST_CHANGES\n- [scope] more" }).provider], getConfig: () => baseConfig({ consensus: { quorumFloor: 1 } }) });
+  const init = await step(srv, { action: "init", prompt: "plan", cwd: root, files: FILES });
+  const expected = `Files under review (root: ${root}):\n- ${path.join("docs", "plan.md")}\n- notes.txt\nOpen and read each of these files before you write your blind verdict.\n\n`;
+  assert.ok(init.blindPrompt.startsWith(expected), init.blindPrompt);
+  await step(srv, { action: "record_blind", sessionId: init.sessionId, blindVerdict: "APPROVE" });
+  await step(srv, { action: "dispatch_peers", sessionId: init.sessionId });
+  await step(srv, { action: "submit_adjudication", sessionId: init.sessionId, verdict: "REQUEST_CHANGES", decisions: [{ source: "grok", category: "scope", description: "more", action: "accept" }] });
+  const rev = await step(srv, { action: "submit_revision", sessionId: init.sessionId, revisedPlan: "plan v2" });
+  assert.ok(rev.blindPrompt.startsWith(expected), rev.blindPrompt);
+  const plain = await step(srv, { action: "init", prompt: "plan" });
+  assert.match(plain.blindPrompt, /^Round 1 of /);
+  assert.doesNotMatch(plain.blindPrompt, /Files under review/);
+});
