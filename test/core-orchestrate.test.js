@@ -834,7 +834,8 @@ test("RVF1: blind voices get the review blocks ahead of orientation; walkers get
   await askAll([blind.provider, blind2.provider, walker.provider], { prompt: "PLAN" }, { orientationFiles: BUNDLE, blindFiles: REVIEW });
   const files = blind.reqs[0].files;
   assert.deepEqual(files.map((/** @type {any} */ f) => f.channel), ["review", "review", "orientation", "orientation"]);
-  assert.deepEqual(files.slice(0, 2), REVIEW.map((b) => ({ path: b.path, text: b.text, id: b.id, channel: "review" })));
+  const { REVIEW_BLOCK } = require("../core/review-files.js");
+  assert.deepEqual(files.slice(0, 2), REVIEW.map((b) => ({ path: b.path, text: b.text, id: b.id, channel: "review", [REVIEW_BLOCK]: true })));
   assert.deepEqual(blind2.reqs[0].files, files, "every blind voice gets identical bytes");
   assert.match(blind.reqs[0].prompt, /^Files under review are attached below; the attached text is the current content of each path:\n- docs\/a\.md\n- src\/b\.js\n\nPLAN$/);
   assert.equal(walker.reqs[0].files, undefined);

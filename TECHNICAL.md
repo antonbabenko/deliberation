@@ -81,7 +81,10 @@ the plan. The loop converges only when at least `quorumFloor` peers respond, eve
 peer APPROVES, none REJECT, zero accepted critical issues remain, and Claude's adjudicated
 verdict is APPROVE - so Claude cannot self-approve. `quorumFloor` is `consensus.quorumFloor`
 (default 2) capped at the size of the selected panel and never below 1, so a one-peer panel
-needs that one peer. An errored or unparsed review does not count as responding. The cap is
+needs that one peer. An errored or unparsed review does not count as responding. A
+`dispatch_peers` reserves its round before any await: a second, concurrent call on the same
+session returns `dispatch-in-flight` instead of fanning out again, and any exit without a
+recorded round (an error, a throw) releases the reservation so the session stays retryable. The cap is
 `consensus.maxRounds` (default 5).
 
 **Critical-issue taxonomy** (the closed set every critical issue is tagged with, parsed by
@@ -1899,7 +1902,9 @@ below; the attached text is the current content of each path:` and the paths.
 Every other provider, including one with no capability flags, is treated as file-blind
 (fail closed). Review blocks go to those voices, ahead of the orientation bundle,
 whether or not orientation is on, as `files` entries with `text`, `id: "review:<path>"` and
-`channel: "review"`. A request that already carries caller files gets neither the blocks
+`channel: "review"`, plus a module-private Symbol marker. A bridge honours an entry's
+in-memory `text` only with that marker, which cannot arrive through JSON-RPC: a caller's
+`text` on any tool is ignored and the path is read from disk. A request that already carries caller files gets neither the blocks
 nor the "attached below" note. An orientation file that is also a review file is dropped,
 so the voice sees it once, with the snapshot bytes. Review blocks disable the result cache. `consensus-step` peer calls keep no
 conversation: the OpenAI-compatible thread store is not written. The HTTP bridges report

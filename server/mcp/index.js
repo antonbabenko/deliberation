@@ -1302,7 +1302,7 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
   async function runConsensusStep(args, expert, toolStartedAt = Date.now()) {
     const action = String(args.action || "");
     try {
-      if (action !== "init" && args.files !== undefined) return { error: "files-init-only", note: "files are given once, at init" };
+      if (action !== "init" && args.files !== undefined && !(Array.isArray(args.files) && args.files.length === 0)) return { error: "files-init-only", note: "files are given once, at init" };
       if (action === "init") {
         // Files under review: validated (and read once) here, snapshotted again at every dispatch.
         /** @type {{root:string, paths:string[]}|null} */
@@ -1376,6 +1376,12 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
         if (cur.status !== "await_peers") {
           return { error: "unexpected-action-for-status", detail: `dispatch_peers expects status 'await_peers', got '${cur.status}'` };
         }
+        // Reserve the round BEFORE any await: a concurrent or retried dispatch_peers on the same
+        // session must not run a second fan-out and overwrite the opinions adjudication uses.
+        if (cur.dispatching) return { error: "dispatch-in-flight", note: "a dispatch_peers for this round is still running; wait for its result" };
+        loopStore.put(sid, { ...cur, dispatching: true });
+        let settled = false;
+        try {
         // peerPrompt was stashed on entry to await_blind; fall back to the plan
         // text (NOT prepareRound, which is guarded to await_blind and would throw).
         const peerPrompt = cur.peerPrompt || cur.currentPlan || "";
@@ -1448,6 +1454,7 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
         );
         const next = loop.addOpinions(cur, results);
         loopStore.put(sid, { ...next, initialPeerNames, announcedDropped: announced.concat(newlyDropped) });
+        settled = true;
         jemit("state", {
           state: "adjudicate", round: cur.round, status: next.status,
           verdicts: results.map((r) => ({ provider: r.source, verdict: r.verdict, categories: (r.criticalIssues || []).map((/** @type {any} */ ci) => ci.category) })),
@@ -1475,6 +1482,11 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
           ...(unavailable.length ? { unavailableProviders: unavailable } : {}),
           note: "adjudicate the opinions, then call submit_adjudication with your verdict + per-issue decisions",
         };
+        } finally {
+          // Any exit without a recorded round (an error return, a throw) releases the reservation,
+          // so the session stays retryable. terminateLoop already took the session out.
+          if (!settled) { const now = loopStore.get(sid); if (now && now.dispatching) loopStore.put(sid, cur); }
+        }
       }
 
       if (action === "submit_adjudication") {

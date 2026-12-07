@@ -13,6 +13,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const MAX_REVIEW_FILES = 20;
+// Marks a files entry the server built from a review snapshot. Bridges honour an entry's
+// in-memory `text` only when it carries this key: a Symbol cannot arrive through JSON-RPC, so
+// a caller cannot label made-up bytes as a local file.
+const REVIEW_BLOCK = Symbol("deliberation.reviewBlock");
 const PER_FILE_CAP = 256 * 1024;
 const TOTAL_CAP = 1024 * 1024;
 
@@ -199,4 +203,4 @@ function initReviewFiles(cwd, paths) {
   return { root, paths: rels };
 }
 
-module.exports = { undeliveredSummary, MAX_REVIEW_FILES, PER_FILE_CAP, TOTAL_CAP, hooks, readReviewFile, parseFilesArg, snapshotReviewFiles, initReviewFiles };
+module.exports = { REVIEW_BLOCK, undeliveredSummary, MAX_REVIEW_FILES, PER_FILE_CAP, TOTAL_CAP, hooks, readReviewFile, parseFilesArg, snapshotReviewFiles, initReviewFiles };

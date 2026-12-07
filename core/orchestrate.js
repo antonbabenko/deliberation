@@ -10,6 +10,7 @@ const { NULL_LOGGER } = require("./debug-log.js");
 const { safeCallProvenance } = require("./config-history.js");
 const { fitToHostBudget, remainingHostBudgetMs, hostBudgetMs, HOST_BUDGET_MIN_MS } = require("./host-budget.js");
 const fs = require("node:fs");
+const { REVIEW_BLOCK } = require("./review-files.js");
 const path = require("node:path");
 
 /** @typedef {import("./debug-log.js").Logger} Logger */
@@ -256,7 +257,7 @@ function withOrientation(provider, req, orientationFiles, blindFiles) {
   const reviewReals = new Set(review.map((b) => realOf(b.real)));
   /** @type {import("./types.js").FileRef[]} */
   const files = [
-    ...review.map((b) => ({ path: b.path, text: b.text, id: b.id, channel: /** @type {const} */ ("review") })),
+    ...review.map((b) => ({ path: b.path, text: b.text, id: b.id, channel: /** @type {const} */ ("review"), [REVIEW_BLOCK]: true })),
     ...(blind && Array.isArray(orientationFiles) ? orientationFiles : [])
       .filter((f) => { const r = reviewReals.size ? realOf(f && f.path) : ""; return !(r && reviewReals.has(r)); })
       .map((f) => ({ ...f, channel: /** @type {const} */ ("orientation") })),

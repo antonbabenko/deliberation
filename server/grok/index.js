@@ -711,7 +711,8 @@ async function resolveFiles(files, opts) {
   for (const entry of files || []) {
     if (entry.file_id) { refs.push({ file_id: entry.file_id, sourcePath: null, sourceRoot: null }); row(entry, entry.file_id, true); }
     else if (entry.file_url) { refs.push({ file_url: entry.file_url, sourcePath: null, sourceRoot: null }); row(entry, entry.file_url, true); }
-    else if (entry.path && typeof entry.text === "string") {
+    // Pre-read text only from a server-made review block; a caller's `text` is ignored.
+    else if (entry.path && typeof entry.text === "string" && entry[require("../../core/review-files.js").REVIEW_BLOCK] === true) {
       const bytes = Buffer.byteLength(entry.text);
       if (bytes > resolveInlineMaxBytes()) row(entry, entry.path, false, `skipped (${bytes} bytes > inline cap ${resolveInlineMaxBytes()})`);
       else { refs.push({ inline_text: entry.text, inline_filename: entry.path, sourcePath: null, sourceRoot: null }); row(entry, entry.path, true); }

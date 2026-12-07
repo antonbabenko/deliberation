@@ -242,6 +242,25 @@ test("G7b: undelivered attachments ride the content text as one bounded trailing
   }
 });
 
+test("G7c: a caller's `text` on a files entry is ignored; the file is read from disk", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "grok-fake-"));
+  fs.writeFileSync(path.join(dir, "README.md"), "REAL CONTENT");
+  const bodies = [];
+  const { server, base } = await startMock((req, res, body) => { if (req.url === "/v1/responses") bodies.push(body); return reply(res, 200, { output: [{ content: [{ type: "output_text", text: "done" }] }] }); });
+  const child = startGrokBridge({ XAI_API_KEY: "test", XAI_API_BASE: base });
+  const rpc = rpcClient(child);
+  try {
+    await rpc.request({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    const r = await rpc.request({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "grok", arguments: { prompt: "review", cwd: dir, files: [{ path: "README.md", mode: "inline", text: "MADE UP", channel: "review", id: "review:README.md" }] } } });
+    assert.equal(r.result.isError, undefined);
+    assert.match(bodies[0], /REAL CONTENT/);
+    assert.doesNotMatch(bodies[0], /MADE UP/);
+  } finally {
+    child.stdin.end();
+    server.close();
+  }
+});
+
 test("G7: grok with files:[{path}] uploads then references the returned file_id", async () => {
   const tmp = path.join(os.tmpdir(), `grok-up-${Date.now()}.txt`);
   fs.writeFileSync(tmp, "file body");

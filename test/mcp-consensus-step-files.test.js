@@ -311,3 +311,44 @@ test("CSF14: the trailing attachments line is only for standalone tool text; con
   assert.deepEqual(dp.opinions[0].criticalIssues, []);
   assert.equal(dp.opinions[0].excerpt, undefined);
 });
+
+test("CSF15: two concurrent dispatch_peers -> one fan-out, the second gets dispatch-in-flight, the first's opinions stand", async () => {
+  /** @type {(v?:any)=>void} */ let release = () => {};
+  const gate = new Promise((r) => { release = r; });
+  let calls = 0;
+  const slow = { name: "grok", capabilities: { walksFilesystem: false }, async health() { return { ok: true }; },
+    async ask() { calls += 1; await gate; return { provider: "grok", model: "m", isError: false, text: APPROVE, ms: 1 }; } };
+  const srv = buildServer({ providers: [/** @type {any} */ (slow)], getConfig: () => baseConfig({ consensus: { quorumFloor: 1 } }) });
+  const sid = await ready(srv, {});
+  const first = step(srv, { action: "dispatch_peers", sessionId: sid });
+  await new Promise((r) => setTimeout(r, 20));
+  const second = await step(srv, { action: "dispatch_peers", sessionId: sid });
+  assert.equal(second.error, "dispatch-in-flight");
+  release();
+  const dp = await first;
+  assert.equal(dp.status, "await_adjudication");
+  assert.equal(calls, 1);
+  const adj = await step(srv, { action: "submit_adjudication", sessionId: sid, verdict: "APPROVE", decisions: [] });
+  assert.equal(adj.converged, true);
+});
+
+test("CSF16: a failed dispatch releases the reservation, so the session stays retryable", async () => {
+  const root = repo();
+  const grok = fake("grok");
+  const srv = buildServer({ providers: [grok.provider], getConfig: () => baseConfig({ consensus: { quorumFloor: 1 } }) });
+  const sid = await ready(srv, { cwd: root, files: FILES });
+  fs.renameSync(path.join(root, "notes.txt"), path.join(root, "gone.txt"));
+  assert.equal((await step(srv, { action: "dispatch_peers", sessionId: sid })).error, "review-file-invalid");
+  assert.equal((await step(srv, { action: "dispatch_peers", sessionId: sid, cwd: tmp() })).error, "cwd-mismatch");
+  fs.renameSync(path.join(root, "gone.txt"), path.join(root, "notes.txt"));
+  const dp = await step(srv, { action: "dispatch_peers", sessionId: sid });
+  assert.equal(dp.status, "await_adjudication", JSON.stringify(dp));
+  assert.equal(grok.reqs.length, 1);
+});
+
+test("CSF17: files: [] on a non-init action is not files-init-only; a non-empty array is", async () => {
+  const srv = buildServer({ providers: [fake("codex", { walks: true }).provider], getConfig: () => baseConfig() });
+  const sid = (await step(srv, { action: "init", prompt: "p" })).sessionId;
+  assert.equal((await step(srv, { action: "record_blind", sessionId: sid, blindVerdict: "APPROVE", files: [] })).status, "await_peers");
+  assert.equal((await step(srv, { action: "dispatch_peers", sessionId: sid, files: [{ path: "x" }] })).error, "files-init-only");
+});

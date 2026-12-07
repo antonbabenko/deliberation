@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const glob = require("../grok/glob.js");
 const { readHead, isValidHeadBytes } = require("../../core/head-read.js");
+const { REVIEW_BLOCK } = require("../../core/review-files.js");
 
 const DEFAULT_PER_FILE_CAP = Number(process.env.OPENROUTER_INLINE_MAX_BYTES) > 0
   ? Math.floor(Number(process.env.OPENROUTER_INLINE_MAX_BYTES)) : 256 * 1024;
@@ -96,7 +97,8 @@ function inlineFiles(files, opts = {}) {
       if (!isValidHeadBytes(entry.headBytes)) throw new Error("headBytes must be a positive integer");
       if (entry.mode === "upload") throw new Error('headBytes cannot be combined with mode "upload"');
     }
-    if (entry.path && typeof entry.text === "string") {
+    // Pre-read text only from a server-made review block; a caller's `text` is ignored.
+    if (entry.path && typeof entry.text === "string" && entry[REVIEW_BLOCK] === true) {
       const buf = Buffer.from(entry.text, "utf8");
       if (buf.length > perFileCap) { row(entry, entry.path, false, `skipped (${buf.length} bytes > per-file cap ${perFileCap})`); continue; }
       addBuf(entry, entry.path, entry.path, buf, true);

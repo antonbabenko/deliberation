@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const idx = require("../server/grok/index.js");
+const { REVIEW_BLOCK } = require("../core/review-files.js");
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "grok-rev-"));
 
@@ -12,7 +13,7 @@ test("GR1: review blocks are inlined from memory - no upload, no read - and orie
   const root = tmp();
   let fetches = 0;
   const { refs, fileDelivery } = await idx.resolveFiles([
-    { path: "docs/a.md", text: "REVIEW A", id: "review:docs/a.md", channel: "review" },
+    { path: "docs/a.md", text: "REVIEW A", id: "review:docs/a.md", channel: "review", [REVIEW_BLOCK]: true },
     { path: path.join(root, "AGENTS.md"), headBytes: 100, mode: "inline", channel: "orientation" },
   ], { apiKey: "k", roots: [root], cwd: root, fetchImpl: async () => { fetches += 1; return { ok: true, text: async () => "{}" }; } });
   assert.equal(fetches, 0);
@@ -31,7 +32,7 @@ test("GR3: a review block over the bridge's inline cap is reported undelivered",
   const prev = process.env.GROK_INLINE_MAX_BYTES;
   process.env.GROK_INLINE_MAX_BYTES = "4";
   try {
-    const { refs, fileDelivery } = await idx.resolveFiles([{ path: "a.md", text: "too long", id: "review:a.md", channel: "review" }], { apiKey: "k", roots: [tmp()] });
+    const { refs, fileDelivery } = await idx.resolveFiles([{ path: "a.md", text: "too long", id: "review:a.md", channel: "review", [REVIEW_BLOCK]: true }], { apiKey: "k", roots: [tmp()] });
     assert.equal(refs.length, 0);
     assert.equal(fileDelivery[0].delivered, false);
     assert.match(fileDelivery[0].reason, /inline cap/);
