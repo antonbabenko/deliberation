@@ -21,6 +21,7 @@ const TOTAL_CAP = 1024 * 1024;
  * @typedef {Object} ReviewBlock
  * @property {string} id     stable per path: `review:<relative path>`
  * @property {string} path   root-relative path
+ * @property {string} real   absolute real path (server-side only; never sent to a provider)
  * @property {string} text   the file content (valid UTF-8, no NUL)
  * @property {number} bytes
  */
@@ -103,7 +104,7 @@ function readReviewFile(root, rel, budget) {
     if (off !== st.size) throw new ReviewFileError("changed during read");
     const data = buf.subarray(0, off);
     if (data.includes(0) || !Buffer.from(data.toString("utf8"), "utf8").equals(data)) throw new ReviewFileError("binary (NUL byte or invalid UTF-8)");
-    return { id: `review:${rel}`, path: rel, text: data.toString("utf8"), bytes: off };
+    return { id: `review:${rel}`, path: rel, real, text: data.toString("utf8"), bytes: off };
   } finally {
     fs.closeSync(fd);
   }
@@ -122,6 +123,8 @@ function parseFilesArg(files) {
     const keys = f && typeof f === "object" && !Array.isArray(f) ? Object.keys(f) : [];
     if (keys.length !== 1 || keys[0] !== "path") return { error: "invalid-files", detail: "each files entry must be exactly {path} (no dir, include/exclude, headBytes, mode, file_id or file_url)" };
     if (typeof f.path !== "string" || !f.path) return { error: "invalid-files", detail: "files[].path must be a non-empty string" };
+    // eslint-disable-next-line no-control-regex
+    if (/[\x00-\x1f\x7f]/.test(f.path)) return { error: "invalid-files", detail: "files[].path must not contain control characters" };
     paths.push(f.path);
   }
   return { paths };
@@ -157,7 +160,10 @@ function snapshotReviewFiles(root, paths) {
 function initReviewFiles(cwd, paths) {
   let root;
   try { root = fs.realpathSync(cwd); } catch { return { error: "review-file-invalid", path: cwd, reason: "cwd not found" }; }
-  const rels = paths.map((p) => path.relative(root, path.resolve(root, p)) || p);
+  // Relative to the host's spelling of cwd (it may be a symlink, e.g. /tmp -> /private/tmp),
+  // then resolved under the real root. Paths that normalize alike are kept once (first wins).
+  const base = path.resolve(cwd);
+  const rels = [...new Set(paths.map((p) => path.relative(base, path.resolve(base, p)) || p))];
   const snap = snapshotReviewFiles(root, rels);
   if ("error" in snap) return snap;
   return { root, paths: rels };

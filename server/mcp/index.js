@@ -1259,7 +1259,7 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
 
   /**
    * Per voice: did it see the files under review? Errored -> false. A voice that reads the
-   * repo (walksFilesystem !== false) -> true when there are review files. A file-blind voice
+   * repo (walksFilesystem === true) -> true. Any other voice (file-blind or unknown)
    * -> true iff its bridge reported every review id delivered (a missing row is undelivered;
    * orientation rows never count). With no review files, walkers true and blind voices false.
    * @param {Provider[]} selected
@@ -1271,8 +1271,10 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
     const expected = Array.isArray(blindFiles) ? blindFiles : [];
     return res.map((r, i) => {
       if (r.isError) return { sawFiles: false, fileNotes: [] };
-      const blind = !!(selected[i] && selected[i].capabilities && selected[i].capabilities.walksFilesystem === false);
-      if (!blind) return { sawFiles: true, fileNotes: [] };
+      if (!selected[i]) return { sawFiles: false, fileNotes: [] };
+      // Fail closed: only an explicit walker counts as having read the files itself.
+      const walker = !!(selected[i].capabilities && selected[i].capabilities.walksFilesystem === true);
+      if (walker) return { sawFiles: true, fileNotes: [] };
       if (!expected.length) return { sawFiles: false, fileNotes: [] };
       const rows = Array.isArray(r.fileDelivery) ? r.fileDelivery.filter((d) => d && d.channel === "review") : [];
       const fileNotes = expected.flatMap((b) => {

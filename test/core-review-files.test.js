@@ -125,6 +125,24 @@ test("RF9: initReviewFiles realpaths the root and stores root-relative paths", (
   fs.writeFileSync(path.join(root, "docs", "a.md"), "A");
   const ok = asAny(rf.initReviewFiles(root, ["./docs/../docs/a.md", path.join(root, "docs", "a.md")]));
   assert.equal(ok.root, root);
-  assert.deepEqual(ok.paths, [path.join("docs", "a.md"), path.join("docs", "a.md")]);
+  assert.deepEqual(ok.paths, [path.join("docs", "a.md")], "duplicates kept once");
   assert.equal(asAny(rf.initReviewFiles(root, ["missing.md"])).error, "review-file-invalid");
+});
+
+test("RF10: an absolute path spelled through a symlinked cwd is accepted", () => {
+  const root = tmp();
+  fs.writeFileSync(path.join(root, "a.md"), "A");
+  const link = path.join(tmp(), "link");
+  fs.symlinkSync(root, link);
+  const ok = asAny(rf.initReviewFiles(link, [path.join(link, "a.md")]));
+  assert.equal(ok.root, root);
+  assert.deepEqual(ok.paths, ["a.md"]);
+});
+
+test("RF11: control characters are rejected; paths that normalize alike are kept once", () => {
+  for (const bad of ["a\nb.md", "a\x00.md", "a\x1f.md", "a\x7f.md"]) assert.equal(asAny(rf.parseFilesArg([{ path: bad }])).error, "invalid-files", JSON.stringify(bad));
+  const root = tmp();
+  fs.writeFileSync(path.join(root, "a.md"), "A");
+  fs.writeFileSync(path.join(root, "b.md"), "B");
+  assert.deepEqual(asAny(rf.initReviewFiles(root, ["a.md", "./a.md", path.join(root, "a.md"), "b.md"])).paths, ["a.md", "b.md"]);
 });

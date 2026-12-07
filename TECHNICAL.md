@@ -1859,11 +1859,14 @@ sources. Without it, a file-blind voice (Grok, OpenRouter, Bedrock, Ollama, LM S
 Gemini on the API key) sees only the plan text and the orientation bundle, and can approve a
 document it never saw.
 
-**Input.** At most 20 entries, each exactly `{ path }` with a non-empty string (`dir`,
+**Input.** At most 20 entries, each exactly `{ path }` with a non-empty string and no
+control characters (`dir`,
 `include`/`exclude`/`excludeReset`, `headBytes`, `mode`, `file_id`, `file_url` are
 rejected: `invalid-files`). `cwd` is required with them (`cwd-required`); `files` on any
-other action returns `files-init-only`. The review root is `realpath(cwd)`; paths are
-stored relative to it. Each path is resolved with `path.resolve(root, p)` (never the server
+other action returns `files-init-only`. The review root is `realpath(cwd)`. Each path is
+made relative to `cwd` as the host spelled it (so an absolute path through a symlinked
+`cwd`, such as `/tmp` on macOS, is accepted) and stored that way; paths that normalize to
+the same relative path are kept once. Each path is resolved with `path.resolve(root, p)` (never the server
 process directory), realpath'd, and must stay inside the root (`path.relative` is not empty,
 not absolute, and does not start with a `..` segment). `dispatch_peers` `cwd`, when given,
 must realpath to the same root (`cwd-mismatch`); omitted, the root is used, and peers run
@@ -1888,9 +1891,13 @@ round sees the files as they are then.
 on-disk state):` and the paths. File-blind voices get `Files under review are attached
 below; the attached text is the current content of each path:` and the paths.
 
-**Delivery.** Review blocks go only to file-blind voices, ahead of the orientation bundle,
+**Delivery.** Only a provider that declares `walksFilesystem: true` counts as a walker.
+Every other provider, including one with no capability flags, is treated as file-blind
+(fail closed). Review blocks go to those voices, ahead of the orientation bundle,
 whether or not orientation is on, as `files` entries with `text`, `id: "review:<path>"` and
-`channel: "review"`. They disable the result cache. `consensus-step` peer calls keep no
+`channel: "review"`. A request that already carries caller files gets neither the blocks
+nor the "attached below" note. An orientation file that is also a review file is dropped,
+so the voice sees it once, with the snapshot bytes. Review blocks disable the result cache. `consensus-step` peer calls keep no
 conversation: the OpenAI-compatible thread store is not written. The HTTP bridges report
 one row per delivered unit:
 
@@ -1906,10 +1913,12 @@ the review parser read them as issues. A bridge whose own limit is lower, or who
 is full, reports the block undelivered.
 
 **Flags (no effect on quorum or convergence).** Each `dispatch_peers` opinion carries
-`sawFiles`: `false` for an errored voice; `true` for a walker when the loop has review
-files; for a file-blind voice, `true` only when every expected review id has a row with
+`sawFiles`: `false` for an errored voice; `true` for a walker (`walksFilesystem: true`);
+for any other voice, `true` only when every expected review id has a row with
 `delivered: true` (a missing row counts as undelivered; orientation rows never count).
-Without review files, walkers are `true` and file-blind voices `false`. An opinion also
+Without review files, walkers are `true` and all other voices `false`. On the server-side
+`consensus` tool, each parsed opinion keeps its `fileNotes`, and the arbiter's prompt names
+the files a voice did not receive, outside the critical issues. An opinion also
 carries `fileNotes` for its undelivered review ids. The reply always has `fileBlind`: the
 non-errored voices with `sawFiles: false`.
 

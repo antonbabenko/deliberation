@@ -287,3 +287,16 @@ test("CSF12: ask-one / ask-openrouter / ask-grok expose undelivered rows as file
   assert.equal(g.isError, false, JSON.stringify(g));
   assert.deepEqual(g.fileNotes.map((/** @type {any} */ n) => n.path), ["empty"]);
 });
+
+test("CSF13: fail closed - a voice with no walksFilesystem flag is not a walker; it gets the bytes and sawFiles comes from delivery rows", async () => {
+  const root = repo();
+  /** @type {any[]} */ const reqs = [];
+  const bare = { name: "grok", async health() { return { ok: true }; }, async ask(/** @type {any} */ req) { reqs.push(req); return { provider: "grok", model: "m", isError: false, text: APPROVE, ms: 1 }; } };
+  const srv = buildServer({ providers: [/** @type {any} */ (bare)], getConfig: () => baseConfig({ consensus: { quorumFloor: 1 } }) });
+  const sid = await ready(srv, { cwd: root, files: FILES });
+  const dp = await step(srv, { action: "dispatch_peers", sessionId: sid });
+  assert.equal(reqs[0].files.filter((/** @type {any} */ f) => f.channel === "review").length, 2);
+  assert.match(reqs[0].prompt, /^Files under review are attached below/);
+  assert.equal(dp.opinions[0].sawFiles, false, "no delivery rows -> not seen");
+  assert.deepEqual(dp.fileBlind, ["grok"]);
+});

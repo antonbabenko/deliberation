@@ -230,6 +230,10 @@ function logProviderResult(logger, tool, r) {
  * orientation, whether or not orientation is on, so a bridge cap drops orientation first.
  * Every entry is tagged with its channel. When review files exist, every voice's prompt also
  * lists their paths: walkers read them from disk, blind voices get the attached text.
+ * Fail closed: only walksFilesystem === true counts as a walker for review files; any other
+ * provider gets the bytes. The blind note is added only when the bytes are attached (caller
+ * files win, so then no note). An orientation file that is also a review file is dropped, so
+ * the voice sees the file once, as snapshotted.
  * @param {Provider} provider
  * @param {DelegationRequest} req
  * @param {(import("./types.js").FileRef[]|undefined)} orientationFiles
@@ -237,15 +241,23 @@ function logProviderResult(logger, tool, r) {
  * @returns {DelegationRequest}
  */
 function withOrientation(provider, req, orientationFiles, blindFiles) {
-  const blind = !!(provider.capabilities && provider.capabilities.walksFilesystem === false);
-  const review = Array.isArray(blindFiles) ? blindFiles : [];
+  const caps = provider.capabilities;
+  const walker = !!(caps && caps.walksFilesystem === true);
+  const blind = !!(caps && caps.walksFilesystem === false);
+  const callerFiles = Array.isArray(req.files) && req.files.length > 0;
+  const review = Array.isArray(blindFiles) && !walker && !callerFiles ? blindFiles : [];
   // Prepended so the prompt's closing verdict-format instruction stays last.
-  if (review.length) req = { ...req, prompt: `${loop.reviewFilesNote(review.map((b) => b.path), blind)}\n\n${req.prompt}` };
-  if (!blind || (Array.isArray(req.files) && req.files.length)) return req;
+  if (walker && Array.isArray(blindFiles) && blindFiles.length) req = { ...req, prompt: `${loop.reviewFilesNote(blindFiles.map((b) => b.path), false)}\n\n${req.prompt}` };
+  else if (review.length) req = { ...req, prompt: `${loop.reviewFilesNote(review.map((b) => b.path), true)}\n\n${req.prompt}` };
+  if (callerFiles) return req;
+  const reviewReals = new Set(review.map((b) => b.real));
+  const realOf = (/** @type {string|undefined} */ p) => { try { return p ? fs.realpathSync(p) : ""; } catch { return ""; } };
   /** @type {import("./types.js").FileRef[]} */
   const files = [
     ...review.map((b) => ({ path: b.path, text: b.text, id: b.id, channel: /** @type {const} */ ("review") })),
-    ...(Array.isArray(orientationFiles) ? orientationFiles : []).map((f) => ({ ...f, channel: /** @type {const} */ ("orientation") })),
+    ...(blind && Array.isArray(orientationFiles) ? orientationFiles : [])
+      .filter((f) => !reviewReals.size || !reviewReals.has(realOf(f && f.path)))
+      .map((f) => ({ ...f, channel: /** @type {const} */ ("orientation") })),
   ];
   return files.length ? { ...req, files } : req;
 }
@@ -266,7 +278,7 @@ function requestSize(req) {
   let bytes = files.length > MAX_SIZED_FILES ? null : 0;
   for (const f of bytes === null ? [] : files) {
     // A review block is sent from memory: its size is its text, not a stat.
-    if (typeof f.text === "string") { bytes = /** @type {number} */ (bytes) + Buffer.byteLength(f.text); continue; }
+    if (f && typeof f.text === "string") { bytes = /** @type {number} */ (bytes) + Buffer.byteLength(f.text); continue; }
     const p = f && /** @type {any} */ (f).path;
     if (typeof p !== "string" || /** @type {any} */ (f).dir !== undefined) { bytes = null; break; }
     try { bytes = /** @type {number} */ (bytes) + fs.statSync(path.resolve(req.cwd || process.cwd(), p)).size; } catch { bytes = null; break; }
@@ -510,6 +522,17 @@ function capPeerOpinion(text) {
 }
 
 /**
+ * One line naming the attachments a voice's bridge could not deliver, or "" when none.
+ * Shown to the arbiter beside the opinion, never as a critical issue.
+ * @param {unknown} notes
+ * @returns {string}
+ */
+function undeliveredLine(notes) {
+  if (!Array.isArray(notes) || !notes.length) return "";
+  return `\n(Files not delivered to this voice: ${notes.map((n) => `${n && n.path}${n && n.reason ? ` - ${n.reason}` : ""}`).join("; ")})`;
+}
+
+/**
  * Assemble the arbiter prompt from independent opinions for blind cross-review.
  * @param {string} question
  * @param {DelegationSuccess[]} opinions  // successful opinions only (text guaranteed)
@@ -520,7 +543,7 @@ function buildArbiterPrompt(question, opinions) {
   // judges substance, not source reputation. The opinions array returned to the
   // caller keeps provider names; only this prompt is anonymized. Each opinion is
   // capped (MAX_PEER_OPINION_CHARS) so the combined prompt stays bounded.
-  const blocks = opinions.map((o, i) => `### Opinion ${i + 1}\n${capPeerOpinion(o.text)}`).join("\n\n");
+  const blocks = opinions.map((o, i) => `### Opinion ${i + 1}\n${capPeerOpinion(o.text)}${undeliveredLine(o.fileNotes)}`).join("\n\n");
   return [
     "You are the arbiter. Below are independent expert opinions on the same question.",
     "Cross-review them: note where they agree, where they disagree, and which view is best supported.",
@@ -612,7 +635,7 @@ function buildAdjudicationPrompt(state, results) {
     const issues = (r.criticalIssues || []).map((/** @type {any} */ i) => `  - [${i.category}] ${i.description}`).join("\n");
     // Cap each peer block (same bound as buildArbiterPrompt): a peer with many
     // long issue descriptions must not blow the arbiter's per-round context.
-    return capPeerOpinion(`Peer ${r.source}: ${r.verdict || "UNKNOWN"}${issues ? "\n" + issues : ""}`);
+    return capPeerOpinion(`Peer ${r.source}: ${r.verdict || "UNKNOWN"}${issues ? "\n" + issues : ""}${undeliveredLine(/** @type {any} */ (r).fileNotes)}`);
   }).join("\n");
   return [
     "ADJUDICATE the peer reviews below and give ONE overall verdict.",
@@ -734,7 +757,8 @@ async function runToConvergence(providers, req, opts = {}) {
         r.isError
           ? { source: r.provider, model:r.model, reasoningEffort:r.reasoningEffort, provenance:r.provenance, cached:r.cached, ms:r.ms, isError: true, errorKind: r.errorKind, verdict: null, criticalIssues: [] }
           // parseReview spread FIRST so the explicit structural fields always win.
-          : { ...parseReview(typeof r.text === "string" ? r.text : ""), source: r.provider, model:r.model, reasoningEffort:r.reasoningEffort, provenance:r.provenance, cached:r.cached, isError: false, ms: r.ms }
+          : { ...parseReview(typeof r.text === "string" ? r.text : ""), source: r.provider, model:r.model, reasoningEffort:r.reasoningEffort, provenance:r.provenance, cached:r.cached, isError: false, ms: r.ms,
+            ...(r.fileNotes && r.fileNotes.length ? { fileNotes: r.fileNotes } : {}) }
       );
       state = loop.addOpinions(state, lastResults);
       // Per-peer verdicts, attached to the "adjudicate" entry below (categories only -

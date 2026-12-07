@@ -69,10 +69,12 @@ Fan-out and single-provider:
   dropped), `no-providers`, or `budget-exhausted` (`consensus.maxWallMs` spent) - report the reason and
   the `finalReport`, then stop; there is no session left to step.
   When the review is about files, pass the artifact and its sources on `init` as
-  `files: [{ path }]` (up to 20, relative to `cwd`, which is then required). Every
+  `files: [{ path }]` (up to 20, relative to `cwd`, which is then required; duplicates are
+  kept once). Every
   `dispatch_peers` reads them fresh (256 KiB per file, 1 MiB in total, UTF-8 text only) and
   attaches the same text to every file-blind voice (Grok, OpenRouter, Bedrock, Ollama,
-  LM Studio, Gemini on the API key); voices that read the repo get the path list. An
+  LM Studio, Gemini on the API key, and any provider that does not declare it reads the
+  repo); voices that read the repo get the path list. An
   unreadable file returns `review-file-invalid` and nothing is sent. Each opinion carries
   `sawFiles` (and `fileNotes` for files its bridge could not attach), and the reply lists
   `fileBlind[]`: responding voices that did not see the files. An APPROVE from a voice with

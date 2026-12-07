@@ -810,8 +810,8 @@ test("OS7: a cache hit carries size but no ceiling", async () => {
 // --- consensus-step review files (blindFiles) -------------------------------------------
 
 const REVIEW = [
-  { id: "review:docs/a.md", path: "docs/a.md", text: "AAA", bytes: 3 },
-  { id: "review:src/b.js", path: "src/b.js", text: "BBB", bytes: 3 },
+  { id: "review:docs/a.md", path: "docs/a.md", real: "/repo/docs/a.md", text: "AAA", bytes: 3 },
+  { id: "review:src/b.js", path: "src/b.js", real: "/repo/src/b.js", text: "BBB", bytes: 3 },
 ];
 
 /** Records the whole request. @param {string} name @param {boolean|undefined} walks */
@@ -864,4 +864,58 @@ test("RVF4: call_start records reviewFiles separately from orientationFiles", as
   assert.equal(start.f.reviewFiles, 2);
   assert.equal(start.f.orientationFiles, 2);
   assert.equal(start.f.fileCount, 4);
+});
+
+test("RVF5: an orientation file that is also a review file is sent once, with the snapshot bytes", async () => {
+  const fsx = require("node:fs"), os = require("node:os"), pathx = require("node:path");
+  const root = fsx.realpathSync(fsx.mkdtempSync(pathx.join(os.tmpdir(), "rvf5-")));
+  fsx.writeFileSync(pathx.join(root, "README.md"), "ON DISK NOW");
+  fsx.writeFileSync(pathx.join(root, "AGENTS.md"), "agents");
+  const blind = fullRecorder("blind", false);
+  const review = [{ id: "review:README.md", path: "README.md", real: pathx.join(root, "README.md"), text: "SNAPSHOT", bytes: 8 }];
+  const orientation = [{ path: pathx.join(root, "AGENTS.md") }, { path: pathx.join(root, "README.md") }];
+  await askAll([blind.provider], { prompt: "p" }, { orientationFiles: orientation, blindFiles: review });
+  const files = blind.reqs[0].files;
+  assert.deepEqual(files.map((/** @type {any} */ f) => [f.channel, pathx.basename(f.path)]), [["review", "README.md"], ["orientation", "AGENTS.md"]]);
+  assert.equal(files[0].text, "SNAPSHOT");
+});
+
+test("RVF6: fail closed - a provider without walksFilesystem:true gets the bytes and the blind note", async () => {
+  /** @type {any[]} */ const reqs = [];
+  const bare = /** @type {any} */ ({ name: "bare", async health() { return { ok: true }; }, async ask(/** @type {any} */ req) { reqs.push(req); return { provider: "bare", model: "m", text: "ok", isError: false, ms: 0 }; } });
+  const unset = fullRecorder("unset", undefined);
+  await askAll([bare, unset.provider], { prompt: "p" }, { blindFiles: REVIEW });
+  for (const r of [reqs[0], unset.reqs[0]]) {
+    assert.deepEqual(r.files.map((/** @type {any} */ f) => f.id), ["review:docs/a.md", "review:src/b.js"]);
+    assert.match(r.prompt, /^Files under review are attached below/);
+  }
+});
+
+test("RVF7: with caller files the review bytes are not attached, so no blind note is added", async () => {
+  const blind = fullRecorder("blind", false);
+  await askAll([blind.provider], { prompt: "p", files: [{ path: "x.md" }] }, { blindFiles: REVIEW });
+  assert.deepEqual(blind.reqs[0].files, [{ path: "x.md" }]);
+  assert.equal(blind.reqs[0].prompt, "p");
+});
+
+test("RVF8: an invalid files entry cannot make tracing throw", async () => {
+  const { journal, events } = recordingJournal();
+  const blind = fullRecorder("blind", false);
+  const r = await askOne(blind.provider, /** @type {any} */ ({ prompt: "p", files: [null] }), { trace: /** @type {any} */ ({ journal, runId: "run-1", role: "single" }) });
+  assert.equal(r.isError, false);
+  assert.equal(events.find((e) => e.k === "call_start").f.fileBytes, null);
+});
+
+test("RVF9: undelivered attachments reach the arbiter and the returned opinion, outside criticalIssues", async () => {
+  const note = { id: "x.md", path: "x.md", channel: "caller", delivered: false, reason: "skipped (not found under roots)" };
+  const peer = /** @type {any} */ ({ name: "peer", capabilities: { walksFilesystem: false }, async health() { return { ok: true }; },
+    async ask() { return { provider: "peer", model: "m", text: "**Verdict**: APPROVE", isError: false, ms: 0, fileNotes: [note] }; } });
+  /** @type {string[]} */ const prompts = [];
+  const arbiter = /** @type {any} */ ({ name: "arb", capabilities: {}, async health() { return { ok: true }; },
+    async ask(/** @type {any} */ req) { prompts.push(req.prompt); return { provider: "arb", model: "m", text: "**Verdict**: APPROVE", isError: false, ms: 0 }; } });
+  const out = await runToConvergence([peer], { prompt: "plan" }, { arbiter, quorumFloor: 1 });
+  assert.equal(out.converged, true);
+  assert.deepEqual(out.opinions[0].fileNotes, [note]);
+  assert.deepEqual(out.opinions[0].criticalIssues, []);
+  assert.match(prompts.find((p) => p.startsWith("ADJUDICATE")) || "", /Files not delivered to this voice: x\.md - skipped \(not found under roots\)/);
 });
