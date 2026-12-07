@@ -216,15 +216,22 @@ test("CSF9: Grok gets review text inline with no upload; an unreadable orientati
     seen.push(r.refs);
     return { text: APPROVE, fileDelivery: r.fileDelivery };
   } } });
+  // Without a key the Grok provider is skipped before dispatch (no-providers), as on CI.
+  const savedKey = process.env.XAI_API_KEY;
+  process.env.XAI_API_KEY = "k";
   try {
     const srv = buildServer({ providers: [grok], getConfig: () => baseConfig({ orientation: { enabled: true } }) });
     const sid = await ready(srv, { cwd: root, files: FILES });
     const dp = await step(srv, { action: "dispatch_peers", sessionId: sid });
+    assert.ok(dp.opinions, JSON.stringify(dp));
     assert.equal(dp.opinions[0].isError, false, JSON.stringify(dp));
     assert.equal(dp.opinions[0].sawFiles, true);
     assert.equal(fetches, 0);
     assert.deepEqual(seen[0].map((/** @type {any} */ r) => r.inline_text), ["PLAN BODY v1", "NOTES BODY"]);
-  } finally { fs.chmodSync(agents, 0o600); }
+  } finally {
+    fs.chmodSync(agents, 0o600);
+    if (savedKey === undefined) delete process.env.XAI_API_KEY; else process.env.XAI_API_KEY = savedKey;
+  }
 });
 
 test("CSF10: skip notes stay out of the reply text and criticalIssues", async () => {
