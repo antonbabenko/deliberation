@@ -13,7 +13,9 @@ How the repo is put together. Read before changing `core/`, `server/`, or the co
   the non-Claude server-side loop driver); `consensus-loop.js` (the PURE convergence state machine -
   the SSOT for round counting, the convergence rule, the configurable max-rounds cap, history, and the
   confidence label); `loop-store.js` (ephemeral sliding-TTL + LRU `Map` holding `LoopState` across the
-  stateless `consensus-step` calls; independent of `sessions.persist`); `providers/*.js`
+  stateless `consensus-step` calls; independent of `sessions.persist`); `review-files.js` (the
+  `consensus-step` files under review: init validation and the hardened per-dispatch snapshot that
+  `askAll`/`askOne` carry as `blindFiles` to file-blind providers, ahead of orientation); `providers/*.js`
   adapters (`codex.js` spawns the Codex CLI; `antigravity.js` / `grok.js` /
   `openai-compatible.js` wrap their bridge via an injectable `opts.bridge`; `gemini.js` is the
   one `gemini` provider, routing advisory calls to an API key leg built on `openai-compatible.js`

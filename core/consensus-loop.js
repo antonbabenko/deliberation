@@ -447,7 +447,22 @@ function finalize(state) {
   return { finalReport, confidence };
 }
 
+/**
+ * The peer-prompt line naming the consensus-step review files. A provider that reads the
+ * repo itself (walker) gets the paths to open; a file-blind one is told the text is attached.
+ * @param {string[]} paths  root-relative
+ * @param {boolean} blind  provider.capabilities.walksFilesystem === false
+ * @returns {string}
+ */
+function reviewFilesNote(paths, blind) {
+  const list = paths.map((p) => `- ${p}`).join("\n");
+  return blind
+    ? `Files under review are attached below; the attached text is the current content of each path:\n${list}`
+    : `Files under review, relative to your working directory (current on-disk state):\n${list}`;
+}
+
 module.exports = {
+  reviewFilesNote,
   MAX_ROUNDS_DEFAULT,
   CIRCUIT_BREAK_AFTER,
   DEFAULT_QUORUM_FLOOR,

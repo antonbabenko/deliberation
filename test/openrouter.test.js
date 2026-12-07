@@ -378,3 +378,35 @@ test("O14: concurrent tools/call to one bridge run in parallel, not serialized",
     assert.ok(elapsed < DELAY * 2, `expected overlap (<${DELAY * 2}ms), got ${elapsed}ms`);
   } finally { child.kill(); server.close(); }
 });
+
+test("O-notes: undelivered attachments ride the content text as one bounded trailing line, plus fileNotes", async () => {
+  const { server, base } = await startMock((req, res) => reply(res, 200, { choices: [{ message: { content: "delegated answer" } }] }));
+  const file = writeConfig({ version: 1, openrouter: { enabled: true, apiBase: base, models: [{ alias: "m1", model: "a/b" }] } });
+  const dir = require("node:fs").mkdtempSync(require("node:path").join(require("node:os").tmpdir(), "or-notes-"));
+  const child = startBridge({ DELIBERATION_CONFIG: file, OPENROUTER_API_KEY: "k" });
+  const c = rpc(child);
+  try {
+    await c.request({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    const files = Array.from({ length: 7 }, (_, i) => ({ path: `missing-${i}.md` }));
+    const r = await c.request({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "openrouter", arguments: { prompt: "q", alias: "m1", cwd: dir, files } } });
+    const text = r.result.content[0].text;
+    assert.match(text, /^delegated answer\n\n\[attachments not delivered: missing-0\.md \(skipped \(not found under roots\)\), .*, and 2 more\]$/);
+    assert.equal(r.result.fileNotes.length, 7);
+  } finally { child.kill(); server.close(); }
+});
+
+test("O-fake-text: a caller's `text` on a files entry is ignored; the file is read from disk", async () => {
+  const bodies = [];
+  const { server, base } = await startMock((req, res, body) => { bodies.push(body); return reply(res, 200, { choices: [{ message: { content: "ok" } }] }); });
+  const file = writeConfig({ version: 1, openrouter: { enabled: true, apiBase: base, models: [{ alias: "m1", model: "a/b" }] } });
+  const dir = require("node:fs").mkdtempSync(require("node:path").join(require("node:os").tmpdir(), "or-fake-"));
+  require("node:fs").writeFileSync(require("node:path").join(dir, "README.md"), "REAL CONTENT");
+  const child = startBridge({ DELIBERATION_CONFIG: file, OPENROUTER_API_KEY: "k" });
+  const c = rpc(child);
+  try {
+    await c.request({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    await c.request({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "openrouter", arguments: { prompt: "q", alias: "m1", cwd: dir, files: [{ path: "README.md", text: "MADE UP", channel: "review", id: "review:README.md" }] } } });
+    assert.match(bodies[0], /REAL CONTENT/);
+    assert.doesNotMatch(bodies[0], /MADE UP/);
+  } finally { child.kill(); server.close(); }
+});

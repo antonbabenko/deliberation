@@ -55,11 +55,12 @@ function makeOpenAICompatibleProvider(opts) {
       // Inline attached files into TEXT blocks before building turns. buildInitialTurns
       // (and the prior-session user turn) expect already-inlined strings; passing the raw
       // { path, mode } objects makes buildMessages string-coerce them to "[object Object]".
-      let blocks = [], notes = [];
+      /** @type {string[]} */ let blocks = [];
+      /** @type {import("../types.js").FileDelivery[]|undefined} */ let fileDelivery;
       if (req.files && req.files.length) {
         try {
           // Defaults guard a bridge that returns only { blocks }.
-          ({ blocks = [], notes = [] } = bridge.inlineFiles(req.files, { roots: [req.cwd || process.cwd()] }));
+          ({ blocks = [], fileDelivery = [] } = bridge.inlineFiles(req.files, { roots: [req.cwd || process.cwd()] }));
         } catch (e) {
           return toErrorResult(name, effectiveModel, started, /** @type {any} */ (e), () => ({ errorKind: "config", retryable: false }), { reasoningEffort: req.reasoningEffort ?? null });
         }
@@ -75,17 +76,21 @@ function makeOpenAICompatibleProvider(opts) {
           timeoutMs: typeof req.timeoutMs === "number" && req.timeoutMs > 0 ? req.timeoutMs : defaultTimeoutMs,
           hostBudgetRemainingMs: req.hostBudgetRemainingMs,signal:req.signal,
         });
-        const threadId = req.threadId || crypto.randomUUID();
-        sessions.set(threadId, [...turns, { role: "assistant", text }]);
-        if (sessions.size > MAX_SESSIONS) sessions.delete(sessions.keys().next().value);
-        // Surface skip notes (missing/binary/over-cap/over-budget files) like the standalone
-        // bridge, so a file-based ask is never silently answered with no file content.
-        const outText = notes.length ? `${text}\n\n[files] ${notes.join("; ")}` : text;
+        // retain:false (consensus-step peers) keeps no conversation: review text stays out of the store.
+        const threadId = req.retain === false ? undefined : req.threadId || crypto.randomUUID();
+        if (threadId) {
+          sessions.set(threadId, [...turns, { role: "assistant", text }]);
+          if (sessions.size > MAX_SESSIONS) sessions.delete(sessions.keys().next().value);
+        }
+        // Skipped files (missing/binary/over-cap/over-budget) are reported as structured rows,
+        // never appended to the reply text, where a review parser would read them as issues.
+        const fileNotes = fileDelivery ? fileDelivery.filter((r) => !r.delivered) : [];
         // `req.reasoningEffort` is already the EFFECTIVE effort on the ask-all/consensus
         // path: registry.js `pinAlias` merges the per-alias `reasoning_effort` into the
         // request before this runs. (The global `openrouter.defaults` block applies only
         // on the standalone /ask-openrouter bridge, not here.) So echoing it is correct.
-        return { provider: name, model: effectiveModel, text: outText, threadId, isError: false, ms: Date.now() - started, reasoningEffort: req.reasoningEffort ?? null, usage };
+        return { provider: name, model: effectiveModel, text, threadId, isError: false, ms: Date.now() - started, reasoningEffort: req.reasoningEffort ?? null, usage,
+          ...(fileDelivery ? { fileDelivery } : {}), ...(fileNotes.length ? { fileNotes } : {}) };
       } catch (e) {
         return toErrorResult(name, effectiveModel, started, /** @type {any} */ (e), bridge.classifyError, { reasoningEffort: req.reasoningEffort ?? null });
       }

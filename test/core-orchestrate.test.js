@@ -192,11 +192,13 @@ function recordingProvider(name, walks) {
 }
 
 const BUNDLE = [{ path: "/repo/CLAUDE.md" }, { path: "/repo/package.json" }];
+// Orientation entries arrive tagged with their channel.
+const TAGGED = BUNDLE.map((f) => ({ ...f, channel: "orientation" }));
 
 test("ORX1: orientationFiles auto-attach to a file-blind provider (walksFilesystem:false)", async () => {
   const { provider, seen } = recordingProvider("blind", false);
   await askAll([provider], { prompt: "hi" }, { orientationFiles: BUNDLE });
-  assert.deepEqual(seen.files, BUNDLE);
+  assert.deepEqual(seen.files, TAGGED);
 });
 
 test("ORX2: orientationFiles do NOT attach to a filesystem-walking provider (walksFilesystem:true)", async () => {
@@ -221,7 +223,7 @@ test("ORX4: explicit req.files is never overridden by orientation", async () => 
 test("ORX5: askOne applies the same orientation gating", async () => {
   const { provider, seen } = recordingProvider("blind", false);
   await askOne(provider, { prompt: "hi" }, { orientationFiles: BUNDLE });
-  assert.deepEqual(seen.files, BUNDLE);
+  assert.deepEqual(seen.files, TAGGED);
 });
 
 test("ORX6: empty orientation bundle is a no-op (empty repo)", async () => {
@@ -236,7 +238,7 @@ test("ORX7: consensus peer fan-out auto-attaches orientation to file-blind peers
     async health() { return { ok: true }; },
     async ask() { return { provider: "arb", model: "m", text: "verdict", isError: false, ms: 0 }; } });
   await consensus([provider], { prompt: "hi" }, { arbiter, orientationFiles: BUNDLE });
-  assert.deepEqual(seen.files, BUNDLE);
+  assert.deepEqual(seen.files, TAGGED);
 });
 
 test("ORX8: arbiter BLIND pass is oriented for a file-blind arbiter; the verdict pass is NOT", async () => {
@@ -254,7 +256,7 @@ test("ORX8: arbiter BLIND pass is oriented for a file-blind arbiter; the verdict
   await consensus([fakeProvider("a")], { prompt: "hi" }, { arbiter, blindVote: true, orientationFiles: BUNDLE });
   const blind = calls.find((c) => !c.isVerdict);
   const verdict = calls.find((c) => c.isVerdict);
-  assert.deepEqual(blind.files, BUNDLE, "blind pass (cold question) is oriented");
+  assert.deepEqual(blind.files, TAGGED, "blind pass (cold question) is oriented");
   assert.equal(verdict.files, undefined, "verdict pass (peer text) is NOT oriented");
 });
 
@@ -280,7 +282,7 @@ test("ORX9: runToConvergence adjudication/revision passes are NOT oriented (only
   await runToConvergence([peer], { prompt: "the plan" }, { arbiter, orientationFiles: BUNDLE, blindVote: true });
   const blind = calls.find((c) => c.kind === "blind");
   const adjudication = calls.find((c) => c.kind === "adjudication");
-  assert.deepEqual(blind.files, BUNDLE, "blind pass (cold question) is oriented");
+  assert.deepEqual(blind.files, TAGGED, "blind pass (cold question) is oriented");
   assert.equal(adjudication.files, undefined, "adjudication pass (peer text) is NOT oriented");
 });
 
@@ -803,4 +805,184 @@ test("OS7: a cache hit carries size but no ceiling", async () => {
   assert.equal(s.promptChars, 4);
   assert.ok(!("grantedMs" in s) || s.grantedMs === undefined);
   assert.ok(!s.ceilingSource);
+});
+
+// --- consensus-step review files (blindFiles) -------------------------------------------
+
+const REVIEW = [
+  { id: "review:docs/a.md", path: "docs/a.md", real: "/repo/docs/a.md", text: "AAA", bytes: 3 },
+  { id: "review:src/b.js", path: "src/b.js", real: "/repo/src/b.js", text: "BBB", bytes: 3 },
+];
+
+/** Records the whole request. @param {string} name @param {boolean|undefined} walks */
+function fullRecorder(name, walks) {
+  /** @type {any[]} */
+  const reqs = [];
+  const provider = /** @type {any} */ ({
+    name,
+    capabilities: { canImplement: false, fileUpload: false, multiTurn: false, walksFilesystem: walks },
+    async health() { return { ok: true }; },
+    async ask(/** @type {any} */ req) { reqs.push(req); return { provider: name, model: "m", text: "ok", isError: false, ms: 0 }; },
+  });
+  return { provider, reqs };
+}
+
+test("RVF1: blind voices get the review blocks ahead of orientation; walkers get none but their prompt lists the paths", async () => {
+  const blind = fullRecorder("blind", false);
+  const blind2 = fullRecorder("blind2", false);
+  const walker = fullRecorder("walker", true);
+  await askAll([blind.provider, blind2.provider, walker.provider], { prompt: "PLAN" }, { orientationFiles: BUNDLE, blindFiles: REVIEW });
+  const files = blind.reqs[0].files;
+  assert.deepEqual(files.map((/** @type {any} */ f) => f.channel), ["review", "review", "orientation", "orientation"]);
+  const { REVIEW_BLOCK } = require("../core/review-files.js");
+  assert.deepEqual(files.slice(0, 2), REVIEW.map((b) => ({ path: b.path, text: b.text, id: b.id, channel: "review", [REVIEW_BLOCK]: true })));
+  assert.deepEqual(blind2.reqs[0].files, files, "every blind voice gets identical bytes");
+  assert.match(blind.reqs[0].prompt, /^Files under review are attached below; the attached text is the current content of each path:\n- docs\/a\.md\n- src\/b\.js\n\nPLAN$/);
+  assert.equal(walker.reqs[0].files, undefined);
+  assert.match(walker.reqs[0].prompt, /Files under review, relative to your working directory \(current on-disk state\):\n- docs\/a\.md\n- src\/b\.js\n\nPLAN$/);
+});
+
+test("RVF2: review blocks do not depend on orientation being enabled", async () => {
+  const blind = fullRecorder("blind", false);
+  await askAll([blind.provider], { prompt: "p" }, { blindFiles: REVIEW });
+  assert.deepEqual(blind.reqs[0].files.map((/** @type {any} */ f) => f.id), ["review:docs/a.md", "review:src/b.js"]);
+});
+
+test("RVF3: blindFiles disable the result cache, even for a walker", async () => {
+  const cache = makeResultCache();
+  const walker = fullRecorder("walker", true);
+  await askOne(walker.provider, { prompt: "same" }, { cache, blindFiles: REVIEW });
+  const second = await askOne(walker.provider, { prompt: "same" }, { cache, blindFiles: REVIEW });
+  assert.equal(walker.reqs.length, 2);
+  assert.notEqual(/** @type {any} */ (second).cached, true);
+});
+
+test("RVF4: call_start records reviewFiles separately from orientationFiles", async () => {
+  const { journal, events } = recordingJournal();
+  const blind = fullRecorder("blind", false);
+  await askAll([blind.provider], { prompt: "p" }, { orientationFiles: BUNDLE, blindFiles: REVIEW, trace: /** @type {any} */ ({ journal, runId: "run-1", role: "peer" }) });
+  const start = events.find((e) => e.k === "call_start");
+  assert.equal(start.f.reviewFiles, 2);
+  assert.equal(start.f.orientationFiles, 2);
+  assert.equal(start.f.fileCount, 4);
+});
+
+test("RVF5: an orientation file that is also a review file is sent once, with the snapshot bytes", async () => {
+  const fsx = require("node:fs"), os = require("node:os"), pathx = require("node:path");
+  const root = fsx.realpathSync(fsx.mkdtempSync(pathx.join(os.tmpdir(), "rvf5-")));
+  fsx.writeFileSync(pathx.join(root, "README.md"), "ON DISK NOW");
+  fsx.writeFileSync(pathx.join(root, "AGENTS.md"), "agents");
+  const blind = fullRecorder("blind", false);
+  const review = [{ id: "review:README.md", path: "README.md", real: pathx.join(root, "README.md"), text: "SNAPSHOT", bytes: 8 }];
+  const orientation = [{ path: pathx.join(root, "AGENTS.md") }, { path: pathx.join(root, "README.md") }];
+  await askAll([blind.provider], { prompt: "p" }, { orientationFiles: orientation, blindFiles: review });
+  const files = blind.reqs[0].files;
+  assert.deepEqual(files.map((/** @type {any} */ f) => [f.channel, pathx.basename(f.path)]), [["review", "README.md"], ["orientation", "AGENTS.md"]]);
+  assert.equal(files[0].text, "SNAPSHOT");
+});
+
+test("RVF6: fail closed - a provider without walksFilesystem:true gets the bytes and the blind note", async () => {
+  /** @type {any[]} */ const reqs = [];
+  const bare = /** @type {any} */ ({ name: "bare", async health() { return { ok: true }; }, async ask(/** @type {any} */ req) { reqs.push(req); return { provider: "bare", model: "m", text: "ok", isError: false, ms: 0 }; } });
+  const unset = fullRecorder("unset", undefined);
+  await askAll([bare, unset.provider], { prompt: "p" }, { blindFiles: REVIEW });
+  for (const r of [reqs[0], unset.reqs[0]]) {
+    assert.deepEqual(r.files.map((/** @type {any} */ f) => f.id), ["review:docs/a.md", "review:src/b.js"]);
+    assert.match(r.prompt, /^Files under review are attached below/);
+  }
+});
+
+test("RVF7: with caller files the review bytes are not attached, so no blind note is added", async () => {
+  const blind = fullRecorder("blind", false);
+  await askAll([blind.provider], { prompt: "p", files: [{ path: "x.md" }] }, { blindFiles: REVIEW });
+  assert.deepEqual(blind.reqs[0].files, [{ path: "x.md" }]);
+  assert.equal(blind.reqs[0].prompt, "p");
+});
+
+test("RVF8: an invalid files entry cannot make tracing throw", async () => {
+  const { journal, events } = recordingJournal();
+  const blind = fullRecorder("blind", false);
+  const r = await askOne(blind.provider, /** @type {any} */ ({ prompt: "p", files: [null] }), { trace: /** @type {any} */ ({ journal, runId: "run-1", role: "single" }) });
+  assert.equal(r.isError, false);
+  assert.equal(events.find((e) => e.k === "call_start").f.fileBytes, null);
+});
+
+test("RVF9: undelivered attachments reach the arbiter and the returned opinion, outside criticalIssues", async () => {
+  const note = { id: "x.md", path: "x.md", channel: "caller", delivered: false, reason: "skipped (not found under roots)" };
+  const peer = /** @type {any} */ ({ name: "peer", capabilities: { walksFilesystem: false }, async health() { return { ok: true }; },
+    async ask() { return { provider: "peer", model: "m", text: "**Verdict**: APPROVE", isError: false, ms: 0, fileNotes: [note] }; } });
+  /** @type {string[]} */ const prompts = [];
+  const arbiter = /** @type {any} */ ({ name: "arb", capabilities: {}, async health() { return { ok: true }; },
+    async ask(/** @type {any} */ req) { prompts.push(req.prompt); return { provider: "arb", model: "m", text: "**Verdict**: APPROVE", isError: false, ms: 0 }; } });
+  const out = await runToConvergence([peer], { prompt: "plan" }, { arbiter, quorumFloor: 1 });
+  assert.equal(out.converged, true);
+  assert.deepEqual(out.opinions[0].fileNotes, [note]);
+  assert.deepEqual(out.opinions[0].criticalIssues, []);
+  assert.match(prompts.find((p) => p.startsWith("ADJUDICATE")) || "", /Files not delivered to this voice: x\.md \(skipped \(not found under roots\)\)/);
+});
+
+test("RVF10: the undelivered-files line is bounded (5 paths + 'and N more') and stays inside the per-peer cap", async () => {
+  const notes = Array.from({ length: 40 }, (_, i) => ({ id: `f${i}`, path: `dir/f${i}.md`, channel: "caller", delivered: false, reason: "r".repeat(500) }));
+  const peer = /** @type {any} */ ({ name: "peer", capabilities: { walksFilesystem: false }, async health() { return { ok: true }; },
+    async ask() { return { provider: "peer", model: "m", text: "**Verdict**: APPROVE", isError: false, ms: 0, fileNotes: notes }; } });
+  /** @type {string[]} */ const prompts = [];
+  const arbiter = /** @type {any} */ ({ name: "arb", capabilities: {}, async health() { return { ok: true }; },
+    async ask(/** @type {any} */ req) { prompts.push(req.prompt); return { provider: "arb", model: "m", text: "**Verdict**: APPROVE", isError: false, ms: 0 }; } });
+  await runToConvergence([peer], { prompt: "plan" }, { arbiter, quorumFloor: 1 });
+  const adj = prompts.find((p) => p.startsWith("ADJUDICATE")) || "";
+  const line = (adj.match(/\(Files not delivered to this voice: [^\n]*/) || [""])[0];
+  assert.match(line, /dir\/f4\.md/);
+  assert.doesNotMatch(line, /dir\/f5\.md/);
+  assert.match(line, /and 35 more\)$/);
+  assert.ok(line.length < 3000);
+  const peerBlock = adj.slice(adj.indexOf("Peer peer"), adj.indexOf("End with"));
+  assert.ok(peerBlock.length <= 3000 + 20);
+  const long = "x".repeat(5000) + "\n**Verdict**: APPROVE";
+  const syn = buildArbiterPrompt("q", /** @type {any} */ ([{ provider: "p", text: long, fileNotes: notes, isError: false }]));
+  const block = syn.slice(syn.indexOf("### Opinion 1"), syn.indexOf("## Your verdict"));
+  assert.ok(block.length <= 3000 + 40, `block ${block.length}`);
+  assert.match(block, /and 35 more\)/);
+});
+
+test("RVF11: an orientation symlink aliasing a review file is dropped", async () => {
+  const fsx = require("node:fs"), os = require("node:os"), pathx = require("node:path");
+  const root = fsx.realpathSync(fsx.mkdtempSync(pathx.join(os.tmpdir(), "rvf11-")));
+  fsx.writeFileSync(pathx.join(root, "doc.md"), "D");
+  fsx.symlinkSync(pathx.join(root, "doc.md"), pathx.join(root, "README.md"));
+  const blind = fullRecorder("blind", false);
+  const review = [{ id: "review:doc.md", path: "doc.md", real: pathx.join(root, "doc.md"), text: "SNAP", bytes: 4 }];
+  await askAll([blind.provider], { prompt: "p", cwd: root }, { orientationFiles: [{ path: "README.md" }], blindFiles: review });
+  assert.deepEqual(blind.reqs[0].files.map((/** @type {any} */ f) => f.channel), ["review"]);
+});
+
+test("RVF12: with a 5000-char path and multiline reasons, the peer verdict and the label survive the cap", async () => {
+  const notes = Array.from({ length: 5 }, (_, i) => ({ id: `f${i}`, path: `${"p".repeat(5000)}${i}.md`, channel: "caller", delivered: false, reason: "a\nb\r\nc".repeat(30) }));
+  const long = "x".repeat(6000) + "\nVERDICT: REQUEST_CHANGES";
+  const syn = buildArbiterPrompt("q", /** @type {any} */ ([{ provider: "p", text: long, fileNotes: notes, isError: false }]));
+  const block = syn.slice(syn.indexOf("### Opinion 1"), syn.indexOf("## Your verdict"));
+  assert.match(block, /VERDICT: REQUEST_CHANGES\n\(Files not delivered to this voice: /);
+  assert.ok(block.length <= 3000 + 40, String(block.length));
+  const adj = buildAdjudicationPrompt({ currentPlan: "plan" }, /** @type {any} */ ([{ source: "p", isError: false, verdict: "REJECT", criticalIssues: [{ category: "scope", description: "y".repeat(5000) }], fileNotes: notes }]));
+  assert.match(adj, /Peer p: REJECT/);
+  assert.match(adj, /\(Files not delivered to this voice: p+\.\.\.p+0\.md \(a b c/);
+});
+
+test("RVF13: the overlap filter matches a differently-cased spelling of a review file (case-insensitive FS)", async () => {
+  const fsx = require("node:fs"), os = require("node:os"), pathx = require("node:path");
+  const root = fsx.realpathSync(fsx.mkdtempSync(pathx.join(os.tmpdir(), "rvf13-")));
+  fsx.writeFileSync(pathx.join(root, "README.md"), "R");
+  const caseInsensitive = fsx.existsSync(pathx.join(root, "readme.md"));
+  const blind = fullRecorder("blind", false);
+  const review = [{ id: "review:readme.md", path: "readme.md", real: pathx.join(root, "readme.md"), text: "R", bytes: 1 }];
+  await askAll([blind.provider], { prompt: "p", cwd: root }, { orientationFiles: [{ path: pathx.join(root, "README.md") }], blindFiles: review });
+  assert.deepEqual(blind.reqs[0].files.map((/** @type {any} */ f) => f.channel), caseInsensitive ? ["review"] : ["review", "orientation"]);
+});
+
+test("RVF14: caller-supplied text/channel cannot skew the journal's reviewFiles or fileBytes", async () => {
+  const { journal, events } = recordingJournal();
+  const blind = fullRecorder("blind", false);
+  await askOne(blind.provider, /** @type {any} */ ({ prompt: "p", files: [{ path: "/no/such/file.md", text: "x".repeat(9999), channel: "review" }] }), { trace: /** @type {any} */ ({ journal, runId: "run-1", role: "single" }) });
+  const start = events.find((e) => e.k === "call_start");
+  assert.equal(start.f.reviewFiles, 0);
+  assert.equal(start.f.fileBytes, null, "the path is stat'ed, not sized from the caller's text");
 });

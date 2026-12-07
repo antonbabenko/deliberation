@@ -19,6 +19,7 @@ and the Gemini recovery paths.
 - [Grok files and cleanup](#grok-files-and-cleanup)
 - [OpenRouter bridge](#openrouter-bridge)
 - [Orientation auto-attach](#orientation-auto-attach)
+- [Files under review (consensus-step)](#files-under-review-consensus-step)
 - [Date grounding](#date-grounding)
 - [Session persistence](#session-persistence)
 - [Dashboard](#dashboard)
@@ -80,7 +81,10 @@ the plan. The loop converges only when at least `quorumFloor` peers respond, eve
 peer APPROVES, none REJECT, zero accepted critical issues remain, and Claude's adjudicated
 verdict is APPROVE - so Claude cannot self-approve. `quorumFloor` is `consensus.quorumFloor`
 (default 2) capped at the size of the selected panel and never below 1, so a one-peer panel
-needs that one peer. An errored or unparsed review does not count as responding. The cap is
+needs that one peer. An errored or unparsed review does not count as responding. A
+`dispatch_peers` reserves its round before any await: a second, concurrent call on the same
+session returns `dispatch-in-flight` instead of fanning out again, and any exit without a
+recorded round (an error, a throw) releases the reservation so the session stays retryable. The cap is
 `consensus.maxRounds` (default 5).
 
 **Critical-issue taxonomy** (the closed set every critical issue is tagged with, parsed by
@@ -1405,7 +1409,11 @@ request body.
 
 Per-file cap: `OPENROUTER_INLINE_MAX_BYTES` (default 262144 = 256 KB).
 Aggregate cap: `OPENROUTER_INLINE_MAX_TOTAL_BYTES` (default 1048576 = 1 MB).
-Exceeding either cap returns a hard error with counts.
+A file over either cap, a binary file, or a path not found under the roots is skipped and
+reported in the result's `fileNotes` (see [Files under review](#files-under-review-consensus-step)
+for the row shape). It never reaches the text a consensus voice's verdict is parsed from; the
+standalone `openrouter` tool adds one bounded trailing line, `[attachments not delivered: ...]`,
+to its content text.
 
 A `{path}` entry with `headBytes` (positive integer) is read head-only and truncated
 instead of skipped: content plus the `[truncated: first N of M bytes]` marker stays
@@ -1458,7 +1466,7 @@ token count. There is no hard spend cap - the warning is informational only.
 | `config` | Config file missing, invalid JSON, or schema violation |
 | `disabled` | The provider is off in config (`providers.<name>.enabled: false`). Returned before any network call or CLI spawn; the message names the key and the config file. Not retried |
 | `model-not-allowed` | OpenRouter: requested alias is not in the config, or a raw `model` was passed with `allowRawModel:false`, or no alias/model was given and no `defaultModel` is set. Gemini: agy rejected an operator-pinned `--model` id with `invalid model selection` (the shipped alias falls back instead - see the `--model` notes) |
-| `permission` | Gemini: agy print mode needed a tool confirmation it cannot show (for example `read_file` on a path outside the workspace, often reached through a symlink), denied the call and printed nothing. Not retried: the same prompt asks for the same read. Allow the read under `permissions.allow` in agy's CLI settings (`~/.gemini/antigravity-cli/settings.json` with agy 1.5 on macOS; for example `read_file(/abs/dir)`); this works on every surface, including `consensus-step` and fan-outs. On the standalone `gemini` / `gemini-reply` tools you can instead pass the directory in `include-directories` (agy `--add-dir`). The bridge puts this hint before agy's text. Never use `--dangerously-skip-permissions` or `workspace-write` to get past it, even though agy's own message suggests the first |
+| `permission` | Gemini: agy print mode needed a tool confirmation it cannot show (for example `read_file` on a path outside the workspace, often reached through a symlink, or anything under the repo's own `.git/`, which agy treats as outside the workspace), denied the call and printed nothing. Not retried: the same prompt asks for the same read. Allow the read under `permissions.allow` in agy's CLI settings (`~/.gemini/antigravity-cli/settings.json` with agy 1.5 on macOS; for example `read_file(/abs/dir)`); this works on every surface, including `consensus-step` and fan-outs. On the standalone `gemini` / `gemini-reply` tools you can instead pass the directory in `include-directories` (agy `--add-dir`). The bridge puts this hint before agy's text. Never use `--dangerously-skip-permissions` or `workspace-write` to get past it, even though agy's own message suggests the first |
 | `unknown-thread` | `-reply` called with a threadId that does not exist |
 | `unknown` | Catch-all for unclassified errors |
 
@@ -1827,7 +1835,10 @@ request correctly skip the in-session result cache.
 
 **Scope** - orientation is applied to the peer fan-out AND the arbiter blind pass.
 It is NOT applied to the adjudication and revision passes, which reason over peer-opinion
-text rather than repo files directly.
+text rather than repo files directly. On a `consensus-step` dispatch with files under
+review, the review blocks come first and orientation after them, so a bridge that runs out
+of room drops orientation first. Attached entries carry `channel: "orientation"`; an
+orientation file a bridge cannot read is a recorded skip (`fileNotes`), not an error.
 
 **Zero cross-contamination** - the bundle travels in the per-provider `files[]`
 argument, never in the shared `prompt`. The prompt text is byte-identical across
@@ -1845,6 +1856,105 @@ When `orientation.enabled` is `false`, or when you need more than
 as described in the `ask-all` and `consensus` command files. The per-command
 guidance still applies and takes precedence over the auto-attach when you pass your
 own `files`.
+
+## Files under review (consensus-step)
+
+`consensus-step` `init` takes `files: [{ path }]`: the artifact under review and its
+sources. Without it, a file-blind voice (Grok, OpenRouter, Bedrock, Ollama, LM Studio,
+Gemini on the API key) sees only the plan text and the orientation bundle, and can approve a
+document it never saw.
+
+**Input.** At most 20 entries, each exactly `{ path }` with a non-empty string and no
+control characters (`dir`,
+`include`/`exclude`/`excludeReset`, `headBytes`, `mode`, `file_id`, `file_url` are
+rejected: `invalid-files`). `cwd` is required with them (`cwd-required`); `files` on any
+other action returns `files-init-only`. The review root is `realpath(cwd)`. Each path is
+realpath'd the way the OS reads it (`realpath(3)`: a `..` after a symlink and the on-disk
+case are honoured, never a lexical normalization), must land inside the review root, and is
+stored relative to it (so an absolute path spelled through the real root or through a
+symlinked `cwd`, such as `/tmp` on macOS, is accepted); paths that normalize to
+the same relative path are kept once. Each path is resolved with `path.resolve(root, p)` (never the server
+process directory), realpath'd, and must stay inside the root (`path.relative` is not empty,
+not absolute, and does not start with a `..` segment). `dispatch_peers` `cwd`, when given,
+must realpath to the same root (`cwd-mismatch`); omitted, the root is used, and peers run
+there.
+
+**Snapshot per dispatch.** `init` reads every file once to validate it. Every
+`dispatch_peers` reads them again, BEFORE the fan-out (`core/review-files.js`
+`readReviewFile`): open with `O_RDONLY | O_NONBLOCK | O_NOFOLLOW` (each flag where the
+platform defines it), check after the open that the fd is a regular file with the same
+dev/ino as the path, that the path still realpaths to the same contained file, and, where
+`/proc/self/fd` exists, that the fd points there; then read in a loop to EOF with a cap of
+256 KiB per file and 1 MiB for the whole set. More bytes than the cap, a size that differs
+from the fstat size (the file grew or shrank during the read), a NUL byte, or invalid UTF-8
+reject the file. Any failure returns `{ error: "review-file-invalid", path, reason }` and
+no voice is called (no partial attach). The fd is closed on every path. The text is held in
+memory: every file-blind voice in the round gets the same bytes, Grok gets them inline (no
+upload), and no bridge reopens a review path. Voices that walk the filesystem (Codex,
+Gemini on `agy`) get the path list in their prompt and read the files themselves. A later
+round sees the files as they are then.
+
+**Prompts.** Walkers get `Files under review, relative to your working directory (current
+on-disk state):` and the paths. File-blind voices get `Files under review are attached
+below; the attached text is the current content of each path:` and the paths.
+
+**Delivery.** Only a provider that declares `walksFilesystem: true` counts as a walker.
+Every other provider, including one with no capability flags, is treated as file-blind
+(fail closed). Review blocks go to those voices, ahead of the orientation bundle,
+whether or not orientation is on, as `files` entries with `text`, `id: "review:<path>"` and
+`channel: "review"`, plus a module-private Symbol marker. A bridge honours an entry's
+in-memory `text` only with that marker, which cannot arrive through JSON-RPC: a caller's
+`text` on any tool is ignored and the path is read from disk. A request that already carries caller files gets neither the blocks
+nor the "attached below" note. An orientation file that is also a review file is dropped,
+so the voice sees it once, with the snapshot bytes. Review blocks disable the result cache. `consensus-step` peer calls keep no
+conversation: the OpenAI-compatible thread store is not written. The HTTP bridges report
+one row per delivered unit:
+
+```
+fileDelivery: [{ id, path, channel: "review"|"orientation"|"caller", delivered, reason? }]
+```
+
+A caller `{dir}` (on the other tools) gives one row per expanded file plus one row when it
+matched nothing. The undelivered rows are returned as `fileNotes` on the provider result
+(so in the `ask-one`, `ask-all`, `ask-<provider>` and expert envelopes, and on the
+standalone OpenRouter and Grok tools). They never reach the text a consensus voice's verdict
+is parsed from, where the review parser used to read them as issues; the standalone tools add
+one bounded trailing line to their content text (below). A bridge whose own limit is lower, or whose aggregate
+is full, reports the block undelivered.
+
+**Flags (no effect on quorum or convergence).** Each `dispatch_peers` opinion carries
+`sawFiles`: `false` for an errored voice; `true` for a walker (`walksFilesystem: true`);
+for any other voice, `true` only when every expected review id has a row with
+`delivered: true` (a missing row counts as undelivered; orientation rows never count).
+Without review files, walkers are `true` and all other voices `false`. A voice whose
+read-only run changed the workspace (`workspaceMutated: true`, from Gemini on `agy`) is
+`sawFiles: false` and carries `workspaceMutated` and a `warning`; its vote still counts toward
+convergence. When the loop has review files, the host's `blindPrompt` (from `init` and each
+`submit_revision`) lists the root and the paths and asks the host to read them first. On the server-side
+`consensus` tool, each parsed opinion keeps its `fileNotes`, and the arbiter's prompt names
+the files a voice did not receive, outside the critical issues (at most 5 paths, then "and
+N more", inside the per-peer size cap). The standalone OpenRouter and Grok tools also add one
+bounded trailing line, `[attachments not delivered: ...]`, to their content text, for clients
+that forward only `content`; text fed to the consensus review parser never carries it. An opinion also
+carries `fileNotes` for its undelivered review ids. The reply always has `fileBlind`: the
+non-errored voices with `sawFiles: false`, that is, responding voices that cannot be shown to
+have the files (undelivered, or tainted by a workspace mutation). It also has `reviewFiles`,
+the relative paths this round reviewed (`[]` without files), and `workspaceMutated`, every
+voice, errored or not, whose read-only run changed the workspace; those opinions carry
+`workspaceMutated` and a `warning`. A round with a non-empty `workspaceMutated` cannot certify
+the pre-merge gate (AGENTS.md), which also names each diff by head: `.review/pr-<sha>.diff`.
+
+**Persistence.** A terminal record stores `reviewFiles: { root, paths }` as metadata only.
+`session-revisit` never attaches them again.
+
+**Threat notes.** The bytes of every file under review go to each file-blind voice's
+endpoint: OpenRouter, xAI, Bedrock, the Gemini API (Gemini on an API key), and the `apiBase`
+of Ollama and LM Studio, which may be a
+remote host. Pass only files you would send there. Node 18 has no `openat` or `O_BENEATH`,
+so a swap of an intermediate directory between the realpath and the open is caught by the
+post-open checks only where `/proc/self/fd` exists (Linux); on other platforms that race
+remains. The final path component is covered everywhere by `O_NOFOLLOW` and the dev/ino
+check.
 
 ## Date grounding
 
@@ -1950,7 +2060,8 @@ surfaces.
   blindVerdict|null, verdict|null,                      // verdict = loop enum (null in synthesize mode)
   synthesis?|null, synthesizeAlways?,                   // synthesis = free-text (synthesize runs)
   arbiter: { mode, provider }|null, warnings: [], annotations: [{ note, at }],
-  converged?, confidence?, rounds? }                    // consensus LOOP summary
+  converged?, confidence?, rounds?,                     // consensus LOOP summary
+  reviewFiles?: { root, paths } }                       // consensus-step files under review (metadata; never re-attached)
 ```
 
 A single stamp - no dual-version support (pre-1.0, no users). `readSession` returns the
@@ -2114,7 +2225,7 @@ debug log, whose `ALLOWED_KEYS` whitelist is unchanged and still excludes all co
 |------|-----------------|---------------------------------------------|
 | `run_start` | `tool`, `pid`, `procStartedAt`, `expert`, `workflow` (`single` \| `fanout` \| `consensus-step` \| `consensus`), `providers[]`, `project` (`{id, name, root, ws}`) | `prompt` |
 | `state` | `state`, `round`, `status`, `verdicts[]` (`{provider, verdict, categories[]}`, on adjudicate) | none |
-| `call_start` | `callId`, `provider`, `model`, `role` (`peer` \| `arbiter` \| `blind` \| `single`), `round`, `timeoutMs`, `reasoningEffort`, `promptChars`, `fileCount`, `orientationFiles`, `fileBytes`, `grantedMs`, `hostCapMs`, `ceilingSource` (`own` \| `shared` \| `outer` \| `host`), `sharedBy[]`, `sharedLimitMs` | `request` |
+| `call_start` | `callId`, `provider`, `model`, `role` (`peer` \| `arbiter` \| `blind` \| `single`), `round`, `timeoutMs`, `reasoningEffort`, `promptChars`, `fileCount`, `orientationFiles`, `reviewFiles`, `fileBytes`, `grantedMs`, `hostCapMs`, `ceilingSource` (`own` \| `shared` \| `outer` \| `host`), `sharedBy[]`, `sharedLimitMs` | `request` |
 | `call_end` | `callId`, `provider`, `model`, `ms`, `usage`, `isError`, `errorKind`, `errorCode`, `verdict`, `criticalIssues[].category` | `response`, `message` (the error text of a failed call), `criticalIssues[].description` |
 | `arbiter` | `action` (`record_blind` \| `submit_adjudication` \| `submit_revision`), `round`, `verdict`, `decisions[]` (`{source, category, action}`, consensus-step adjudication only) | `text`, `decisions[].description`, `decisions[].reason` |
 | `run_end` | `status` (`converged` \| `unresolved` \| `done` \| `error`), `stopReason`, `rounds`, `droppedProviders[]` | `finalReport` |
@@ -2149,11 +2260,11 @@ the ids. Runs recorded before `ws` existed are normalized when the dashboard rea
 its remote group; otherwise the run keeps its old group and gets a `ws` from the root path.
 Nothing in the journal is rewritten.
 
-**Request size** (`promptChars`, `fileCount`, `orientationFiles`, `fileBytes`) is measured
-on the request as `callProvider` sends it: after orientation files are attached and after
+**Request size** (`promptChars`, `fileCount`, `orientationFiles`, `reviewFiles`, `fileBytes`) is measured
+on the request as `callProvider` sends it: after orientation and review files are attached and after
 consensus builds its peer or arbiter prompt, because that is what the provider has to read.
 Persona text and the grounding note added inside each bridge are not counted (a constant
-per provider). `fileBytes` is the sum of `stat` sizes of `{path}` attachments, and null,
+per provider). `fileBytes` is the sum of `stat` sizes of `{path}` attachments (the text size of a review block), and null,
 never a partial sum, when any attachment is a `{dir}`, an upload id, a URL, fails to stat,
 or there are more than 50.
 
@@ -2411,7 +2522,7 @@ to invoke or not invoke. Edit these to change expert behavior for your workflow.
 | Tool not appearing | Run `claude mcp list` and verify registration |
 | Expert not triggered | Ask explicitly: "Ask GPT to review...", "Ask Gemini to review...", or "Ask Grok to review..." |
 | An advisory Gemini run returned `workspaceMutated: true` | The delegate wrote to the consulted repo despite read-only mode (the OS sandbox is macOS-only; Linux relies on detection). Nothing was auto-reverted - review `git status` / `git log` and discard unwanted changes. Treat that result as tainted. |
-| Gemini fails with `errorKind: "permission"` (agy: `headless mode cannot prompt for`, `auto-denied`) | The delegate tried to read a file outside the workspace, usually through a symlink in the consulted repo or a file its `AGENTS.md` tells it to read. Add `read_file(<absolute dir>)` to `permissions.allow` in agy's CLI settings (`~/.gemini/antigravity-cli/settings.json` with agy 1.5 on macOS); for a direct `gemini` tool call, passing the symlink target's directory in `include-directories` also works. Do not follow agy's `--dangerously-skip-permissions` suggestion |
+| Gemini fails with `errorKind: "permission"` (agy: `headless mode cannot prompt for`, `auto-denied`) | The delegate tried to read a file outside the workspace, usually through a symlink in the consulted repo, a file its `AGENTS.md` tells it to read, or a file under the repo's `.git/` (agy treats `.git/` as outside the workspace even when it is inside `cwd`). For a review diff, write it to a gitignored path inside the repo (for example `.review/pr-<sha>.diff`) instead of `.git/`; an advisory Gemini run has no shell, so it cannot run `git diff` itself. Add `read_file(<absolute dir>)` to `permissions.allow` in agy's CLI settings (`~/.gemini/antigravity-cli/settings.json` with agy 1.5 on macOS); for a direct `gemini` tool call, passing the symlink target's directory in `include-directories` also works. Do not follow agy's `--dangerously-skip-permissions` suggestion |
 | Advisory Gemini run errors with a `sandbox-exec` failure on macOS | The Seatbelt wrapper could not start. Set `DELIBERATION_DISABLE_OS_SANDBOX=1` to fall back to prompt-guard + detection while investigating. |
 
 `agy` print mode does not enforce folder trust, so there is no trust prompt to clear. Soft-timeout recovery (stdout-drain) is documented in [Gemini timeout recovery](#gemini-timeout-recovery).

@@ -575,12 +575,17 @@ async function uploadFile({ filePath, filename, apiKey, apiBase, ttl, roots, cwd
   return { ...uploaded, _cacheKey: cacheKey, _sourcePath: resolved.abs, _sourceRoot: resolved.root };
 }
 
-// Resolve a `files` param into { refs, ownedIds }. `path` entries are uploaded
+// Resolve a `files` param into { refs, ownedIds, fileDelivery }. `fileDelivery` has one
+// row per delivered unit ({ id, path, channel, delivered, reason? }). An entry with `text`
+// (a consensus-step review block) is inlined from memory, never read or uploaded; an
+// orientation entry that cannot be read is a recorded skip, not a throw. `path` entries are uploaded
 // (bridge-owned); `file_id`/`file_url` pass through untouched; `dir` entries
 // are expanded via the glob walker and uploaded with cache-aware dedup.
 async function resolveFiles(files, opts) {
   const refs = [];
   const ownedIds = [];
+  const fileDelivery = [];
+  const row = (entry, p, delivered, reason) => fileDelivery.push({ id: entry.id || p, path: p, channel: entry.channel || "caller", delivered, ...(reason ? { reason } : {}) });
   // Uploads run in sequence and all spend the same host budget: each one gets what the
   // previous ones left, never the starting value again.
   const uploadsStartedMs = Date.now();
@@ -648,6 +653,7 @@ async function resolveFiles(files, opts) {
     const maxBytes = entry.maxBytes || DEFAULT_MAX_BYTES;
 
     const { files: walked } = globMod.walk(resolved.abs, { include, exclude, maxFiles, maxBytes });
+    if (!walked.length) row(entry, entry.dir, false, "dir matched no files");
 
     let cached = 0, uploaded = 0, skipped = 0;
     const queue = [...walked];
@@ -667,7 +673,9 @@ async function resolveFiles(files, opts) {
           cacheFile: opts.cacheFile,
           mode: entry.mode,
         });
+        const childPath = require("node:path").join(entry.dir, require("node:path").relative(resolved.abs, f.abs));
         if (single && single._inline) {
+          row({ ...entry, id: childPath }, childPath, true);
           const k = dedupKey(single);
           if (seen.has(k)) { skipped += 1; continue; }
           seen.add(k);
@@ -680,7 +688,8 @@ async function resolveFiles(files, opts) {
           });
           continue;
         }
-        if (!isNonEmptyString(single && single.id)) continue;
+        if (!isNonEmptyString(single && single.id)) { row({ ...entry, id: childPath }, childPath, false, "upload returned no file id"); continue; }
+        row({ ...entry, id: childPath }, childPath, true);
         if (seen.has(single._cacheKey)) { skipped += 1; continue; }
         seen.add(single._cacheKey);
         if (single._fromCache) cached += 1;
@@ -700,13 +709,20 @@ async function resolveFiles(files, opts) {
   }
 
   for (const entry of files || []) {
-    if (entry.file_id) refs.push({ file_id: entry.file_id, sourcePath: null, sourceRoot: null });
-    else if (entry.file_url) refs.push({ file_url: entry.file_url, sourcePath: null, sourceRoot: null });
-    else if (entry.path) await handlePath(entry);
+    if (entry.file_id) { refs.push({ file_id: entry.file_id, sourcePath: null, sourceRoot: null }); row(entry, entry.file_id, true); }
+    else if (entry.file_url) { refs.push({ file_url: entry.file_url, sourcePath: null, sourceRoot: null }); row(entry, entry.file_url, true); }
+    // Pre-read text only from a server-made review block; a caller's `text` is ignored.
+    else if (entry.path && typeof entry.text === "string" && entry[require("../../core/review-files.js").REVIEW_BLOCK] === true) {
+      const bytes = Buffer.byteLength(entry.text);
+      if (bytes > resolveInlineMaxBytes()) row(entry, entry.path, false, `skipped (${bytes} bytes > inline cap ${resolveInlineMaxBytes()})`);
+      else { refs.push({ inline_text: entry.text, inline_filename: entry.path, sourcePath: null, sourceRoot: null }); row(entry, entry.path, true); }
+    } else if (entry.path && entry.channel === "orientation") {
+      try { await handlePath(entry); row(entry, entry.path, true); } catch (e) { row(entry, entry.path, false, `skipped (${(e && e.message) || e})`); }
+    } else if (entry.path) { await handlePath(entry); row(entry, entry.path, true); }
     else if (entry.dir) await handleDir(entry);
   }
 
-  return { refs, ownedIds };
+  return { refs, ownedIds, fileDelivery };
 }
 
 // --- xAI Responses API Call ---
@@ -914,7 +930,7 @@ async function runWithFiles(args) {
   // budget as the answer itself; every runGrok leg below gets what is LEFT.
   const startedMs = Date.now();
   args = { ...args, hostBudgetRemainingMs: seedHostBudget(args.hostBudgetRemainingMs) };
-  const { refs, ownedIds } = await resolveFiles(args.files, args);
+  const { refs, ownedIds, fileDelivery } = await resolveFiles(args.files, args);
 
   const developerInstructions = args["developer-instructions"];
   const prompt = args.prompt;
@@ -943,7 +959,7 @@ async function runWithFiles(args) {
 
   try {
     const out = await attempt(buildTurns(refs));
-    return { text: out.text, output: out.output, refs, ownedIds, usage: out.usage };
+    return { text: out.text, output: out.output, refs, ownedIds, usage: out.usage, fileDelivery };
   } catch (e) {
     if (!isStaleFileError(e)) throw e;
     const matches = (e.message || "").match(STALE_FILE_ID_EXTRACT) || [];
@@ -981,7 +997,7 @@ async function runWithFiles(args) {
     }
 
     const out = await attempt(buildTurns(refs));
-    return { text: out.text, output: out.output, refs, ownedIds, usage: out.usage };
+    return { text: out.text, output: out.output, refs, ownedIds, usage: out.usage, fileDelivery };
   }
 }
 
@@ -1283,8 +1299,12 @@ const handlers = {
       sessions.set(threadId, [...turnsForPersist, { role: "assistant", text: out.text, items: out.output || undefined }]);
 
       if (shouldRespond) {
-        const result = { content: [{ type: "text", text: out.text }], threadId };
+        const fileNotes = (out.fileDelivery || []).filter((r) => !r.delivered);
+        // A client that forwards only `content` still sees the skips, as one bounded trailing line.
+        const tail = fileNotes.length ? `\n\n[attachments not delivered: ${require("../../core/review-files.js").undeliveredSummary(fileNotes)}]` : "";
+        const result = { content: [{ type: "text", text: out.text + tail }], threadId };
         if (out.ownedIds.length) result.uploadedFileIds = out.ownedIds;
+        if (fileNotes.length) result.fileNotes = fileNotes;
         sendResponse(id, result);
       }
     } catch (e) {

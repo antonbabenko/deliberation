@@ -293,7 +293,8 @@ test("MJ17: two racing terminal calls on one loop journal a single run_end", asy
   await callTool(srv, "consensus-step", { action: "record_blind", sessionId: sid, blindVerdict: "x" });
   // Both read the live loop before either takes it (dispatch_peers awaits the health map first).
   const outs = await Promise.all([1, 2].map(() => callTool(srv, "consensus-step", { action: "dispatch_peers", sessionId: sid })));
-  assert.ok(outs.every((o) => o.stopReason === "no-providers"));
+  // The first reserves the round; the second is refused before it can read or take the loop.
+  assert.deepEqual(outs.map((o) => o.stopReason || o.error).sort(), ["dispatch-in-flight", "no-providers"]);
   assert.equal(events().filter((e) => e.kind === "run_end").length, 1);
 });
 

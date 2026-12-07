@@ -444,6 +444,8 @@ The `/ask-*` commands carry a lighter version of the same rule. The external mod
 
 Every delegate prompt also carries today's UTC date and a rule against calling an unrecognized model, tool, or version non-existent from memory: a model trained months ago marks such a claim `[unverified]` instead of filing it as a critical issue. Looking up the actual facts stays with Claude, which has tools; Grok and OpenRouter have none. See [TECHNICAL.md](TECHNICAL.md#date-grounding).
 
+When the review is about files (a document, a diff, the modules a plan touches), `/consensus` passes them as `files` on `init` (up to 20 paths under `cwd`, 256 KiB each, 1 MiB in total). Each round the server reads them fresh and attaches the same text to every model that cannot read the repo itself (Grok, OpenRouter, Bedrock, Ollama, LM Studio, and Gemini on an API key); GPT and Gemini on `agy` read the files from disk and get the paths. Each vote is flagged `sawFiles`, and a model that did not see the files is listed in `fileBlind`, so its approval is not taken as a review of files it never read. See [TECHNICAL.md](TECHNICAL.md#files-under-review-consensus-step).
+
 <details>
 <summary>Deep dive: how a single /consensus round actually runs</summary>
 

@@ -143,13 +143,22 @@ to get a merge through.
 
 How to run it. Run `npm run check` first, so the panel reviews green code. Then run a
 consensus code review (expert `code-reviewer`) of `git diff master...HEAD` plus the goal,
-asking for correctness, regressions, missing tests and doc drift. Your host needs this
+asking for correctness, regressions, missing tests and doc drift. Write the full diff, named
+by the head it certifies, with `git diff master...HEAD > .review/pr-$(git rev-parse --short HEAD).diff`
+(gitignored; not under `.git/`, which Gemini cannot read, see `commands/consensus.md`).
+Write it once per new head and never during a dispatch. The `init` `files` are exactly the
+diff: that one file, or, when it is over 256 KiB, parts split by path (`git diff
+master...HEAD -- <paths> > .review/pr-<sha>-N.diff`) that together cover the whole diff. Pass no other files, so
+every review byte goes to the diff. If it cannot fit (a single path's diff over 256 KiB,
+more than 20 parts, or over 1 MiB in total), stop: the gate cannot be certified, so tell
+the maintainer. Use `consensus-step` (the `/consensus` command in Claude Code), which
+reports `sawFiles` and `fileBlind`. Your host needs this
 checkout's MCP server (`node server/mcp/index.js`) and at least one working provider (a
 logged-in `codex` or `agy` CLI, or `XAI_API_KEY` / `OPENROUTER_API_KEY`):
 
 - Claude Code: `/consensus` (you arbitrate, driven by `commands/consensus.md`).
 - Any other host: call the `consensus-step` MCP tool and arbitrate per
-  `commands/consensus.md`, or call `consensus` for a server-side provider arbiter.
+  `commands/consensus.md`.
 
 Fix every accepted critical issue, commit, run `npm run check` again, and review again until
 it converges on the exact commit you will push.
@@ -159,7 +168,13 @@ Record it. Post a pull request comment whose first line is exactly this, with th
 
     consensus-review: <full-head-sha> <sessionId> converged
 
-Below that line, list every dismissed or deferred issue with its reason. The
+Below that line, list every dismissed or deferred issue with its reason. The converging round
+certifies only if (a) its `reviewFiles` echo lists exactly the diff part(s) for the head being
+certified, (b) its `workspaceMutated` list is empty, and (c) at least one APPROVE came from a
+voice with `sawFiles: true` (for a file-blind voice every diff part was delivered; for Codex or
+agy-backed Gemini the paths were listed and the voice can read them, not proof that it did).
+Judge the quorum on untainted votes. Name any voice in that round's `fileBlind` list below the
+line too. The
 `consensus-review` status check (`.github/workflows/consensus-gate.yml`) reads these comments,
 and the `master` ruleset requires it: a pull request merges only with a maintainer's comment
 for its current head commit. Every new push makes the old comment stale.

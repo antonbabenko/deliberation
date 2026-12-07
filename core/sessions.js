@@ -101,6 +101,8 @@ const DEFAULT_MAX_AGE_DAYS = 30;
  * @property {boolean} [converged]  consensus loop: did the loop converge
  * @property {string} [confidence]  consensus loop: final confidence (none|low|medium|high)
  * @property {number} [rounds]  consensus loop: number of rounds the loop ran
+ * @property {{root:string, paths:string[]}} [reviewFiles]  consensus-step: the files under review
+ *   (metadata only; session-revisit never re-attaches them)
  */
 
 /** Common programming type identifiers and boolean keywords preserved from secret scrubbing. */
@@ -303,6 +305,15 @@ function sanitizeRecord(record) {
       if (f && typeof f.mode === "string") ref.mode = f.mode;
       return ref;
     });
+  }
+  // consensus-step review files: paths only, scrubbed like files[].path. Anything else is dropped.
+  if (record.reviewFiles !== undefined) {
+    const rf = /** @type {any} */ (record.reviewFiles);
+    if (rf && typeof rf.root === "string" && Array.isArray(rf.paths)) {
+      out.reviewFiles = { root: scrubSecrets(rf.root), paths: rf.paths.filter((/** @type {unknown} */ p) => typeof p === "string").map((/** @type {string} */ p) => scrubSecrets(p)) };
+    } else {
+      delete out.reviewFiles;
+    }
   }
   // warnings come from config/provider error channels and can echo a key in an
   // error string; scrub them too (they would otherwise ride the spread untouched).
