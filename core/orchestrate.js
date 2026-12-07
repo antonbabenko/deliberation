@@ -251,7 +251,7 @@ function withOrientation(provider, req, orientationFiles, blindFiles) {
   else if (review.length) req = { ...req, prompt: `${loop.reviewFilesNote(review.map((b) => b.path), true)}\n\n${req.prompt}` };
   if (callerFiles) return req;
   const reviewReals = new Set(review.map((b) => b.real));
-  const realOf = (/** @type {string|undefined} */ p) => { try { return p ? fs.realpathSync(p) : ""; } catch { return ""; } };
+  const realOf = (/** @type {string|undefined} */ p) => { try { return p ? fs.realpathSync(path.resolve(req.cwd || process.cwd(), p)) : ""; } catch { return ""; } };
   /** @type {import("./types.js").FileRef[]} */
   const files = [
     ...review.map((b) => ({ path: b.path, text: b.text, id: b.id, channel: /** @type {const} */ ("review") })),
@@ -528,8 +528,8 @@ function capPeerOpinion(text) {
  * @returns {string}
  */
 function undeliveredLine(notes) {
-  if (!Array.isArray(notes) || !notes.length) return "";
-  return `\n(Files not delivered to this voice: ${notes.map((n) => `${n && n.path}${n && n.reason ? ` - ${n.reason}` : ""}`).join("; ")})`;
+  const list = require("./review-files.js").undeliveredSummary(notes);
+  return list ? `\n(Files not delivered to this voice: ${list})` : "";
 }
 
 /**
@@ -543,7 +543,7 @@ function buildArbiterPrompt(question, opinions) {
   // judges substance, not source reputation. The opinions array returned to the
   // caller keeps provider names; only this prompt is anonymized. Each opinion is
   // capped (MAX_PEER_OPINION_CHARS) so the combined prompt stays bounded.
-  const blocks = opinions.map((o, i) => `### Opinion ${i + 1}\n${capPeerOpinion(o.text)}${undeliveredLine(o.fileNotes)}`).join("\n\n");
+  const blocks = opinions.map((o, i) => `### Opinion ${i + 1}\n${capPeerOpinion(o.text + undeliveredLine(o.fileNotes))}`).join("\n\n");
   return [
     "You are the arbiter. Below are independent expert opinions on the same question.",
     "Cross-review them: note where they agree, where they disagree, and which view is best supported.",

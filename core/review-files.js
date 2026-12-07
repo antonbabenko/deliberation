@@ -110,6 +110,24 @@ function readReviewFile(root, rel, budget) {
   }
 }
 
+const SUMMARY_MAX_PATHS = 5;
+const SUMMARY_MAX_REASON = 80;
+
+/**
+ * A bounded one-line list of undelivered attachments: at most 5 entries, each reason cut
+ * to 80 chars, then "and N more". "" when there are none. Shared by the arbiter prompts and
+ * the standalone tools' reply text, so neither can grow without bound.
+ * @param {unknown} notes  fileNotes rows ({path, reason?})
+ * @returns {string}
+ */
+function undeliveredSummary(notes) {
+  if (!Array.isArray(notes) || !notes.length) return "";
+  const cut = (/** @type {unknown} */ r) => { const t = String(r == null ? "" : r); return t.length > SUMMARY_MAX_REASON ? `${t.slice(0, SUMMARY_MAX_REASON)}...` : t; };
+  const shown = notes.slice(0, SUMMARY_MAX_PATHS).map((n) => `${n && n.path}${n && n.reason ? ` (${cut(n.reason)})` : ""}`);
+  const more = notes.length - shown.length;
+  return shown.join(", ") + (more > 0 ? `, and ${more} more` : "");
+}
+
 /**
  * Check the init `files` argument: exactly `{path}` entries, non-empty, at most 20.
  * @param {unknown} files
@@ -162,11 +180,17 @@ function initReviewFiles(cwd, paths) {
   try { root = fs.realpathSync(cwd); } catch { return { error: "review-file-invalid", path: cwd, reason: "cwd not found" }; }
   // Relative to the host's spelling of cwd (it may be a symlink, e.g. /tmp -> /private/tmp),
   // then resolved under the real root. Paths that normalize alike are kept once (first wins).
+  // An absolute path may be spelled through either the real root or cwd: take the real-root
+  // reading when it stays inside, else the cwd one.
   const base = path.resolve(cwd);
-  const rels = [...new Set(paths.map((p) => path.relative(base, path.resolve(base, p)) || p))];
+  const relOf = (/** @type {string} */ p) => {
+    if (path.isAbsolute(p)) { const r = path.relative(root, p); if (r && !path.isAbsolute(r) && r.split(path.sep)[0] !== "..") return r; }
+    return path.relative(base, path.resolve(base, p)) || p;
+  };
+  const rels = [...new Set(paths.map(relOf))];
   const snap = snapshotReviewFiles(root, rels);
   if ("error" in snap) return snap;
   return { root, paths: rels };
 }
 
-module.exports = { MAX_REVIEW_FILES, PER_FILE_CAP, TOTAL_CAP, hooks, readReviewFile, parseFilesArg, snapshotReviewFiles, initReviewFiles };
+module.exports = { undeliveredSummary, MAX_REVIEW_FILES, PER_FILE_CAP, TOTAL_CAP, hooks, readReviewFile, parseFilesArg, snapshotReviewFiles, initReviewFiles };

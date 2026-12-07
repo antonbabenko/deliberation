@@ -1864,8 +1864,8 @@ control characters (`dir`,
 `include`/`exclude`/`excludeReset`, `headBytes`, `mode`, `file_id`, `file_url` are
 rejected: `invalid-files`). `cwd` is required with them (`cwd-required`); `files` on any
 other action returns `files-init-only`. The review root is `realpath(cwd)`. Each path is
-made relative to `cwd` as the host spelled it (so an absolute path through a symlinked
-`cwd`, such as `/tmp` on macOS, is accepted) and stored that way; paths that normalize to
+made relative to the review root (an absolute path spelled through either the real root or
+a symlinked `cwd`, such as `/tmp` on macOS, is accepted) and stored that way; paths that normalize to
 the same relative path are kept once. Each path is resolved with `path.resolve(root, p)` (never the server
 process directory), realpath'd, and must stay inside the root (`path.relative` is not empty,
 not absolute, and does not start with a `..` segment). `dispatch_peers` `cwd`, when given,
@@ -1918,7 +1918,10 @@ for any other voice, `true` only when every expected review id has a row with
 `delivered: true` (a missing row counts as undelivered; orientation rows never count).
 Without review files, walkers are `true` and all other voices `false`. On the server-side
 `consensus` tool, each parsed opinion keeps its `fileNotes`, and the arbiter's prompt names
-the files a voice did not receive, outside the critical issues. An opinion also
+the files a voice did not receive, outside the critical issues (at most 5 paths, then "and
+N more", inside the per-peer size cap). The standalone OpenRouter and Grok tools also add one
+bounded trailing line, `[attachments not delivered: ...]`, to their content text, for clients
+that forward only `content`; text fed to the consensus review parser never carries it. An opinion also
 carries `fileNotes` for its undelivered review ids. The reply always has `fileBlind`: the
 non-errored voices with `sawFiles: false`.
 

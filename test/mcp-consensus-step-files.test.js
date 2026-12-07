@@ -300,3 +300,14 @@ test("CSF13: fail closed - a voice with no walksFilesystem flag is not a walker;
   assert.equal(dp.opinions[0].sawFiles, false, "no delivery rows -> not seen");
   assert.deepEqual(dp.fileBlind, ["grok"]);
 });
+
+test("CSF14: the trailing attachments line is only for standalone tool text; consensus parsing never sees it", async () => {
+  const root = repo();
+  const glm = orProvider("openrouter", { cap: { perFileCap: 5 }, reply: "**Verdict**: APPROVE" });
+  const srv = buildServer({ providers: [glm.provider], getConfig: () => baseConfig({ openrouter: { maxFanout: 3, models: [{ alias: "glm", model: "z/glm", consensus: true }] } }) });
+  const sid = await ready(srv, { cwd: root, files: FILES });
+  const dp = await step(srv, { action: "dispatch_peers", sessionId: sid });
+  assert.equal(dp.opinions[0].verdict, "APPROVE");
+  assert.deepEqual(dp.opinions[0].criticalIssues, []);
+  assert.equal(dp.opinions[0].excerpt, undefined);
+});

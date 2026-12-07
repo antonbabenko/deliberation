@@ -917,5 +917,39 @@ test("RVF9: undelivered attachments reach the arbiter and the returned opinion, 
   assert.equal(out.converged, true);
   assert.deepEqual(out.opinions[0].fileNotes, [note]);
   assert.deepEqual(out.opinions[0].criticalIssues, []);
-  assert.match(prompts.find((p) => p.startsWith("ADJUDICATE")) || "", /Files not delivered to this voice: x\.md - skipped \(not found under roots\)/);
+  assert.match(prompts.find((p) => p.startsWith("ADJUDICATE")) || "", /Files not delivered to this voice: x\.md \(skipped \(not found under roots\)\)/);
+});
+
+test("RVF10: the undelivered-files line is bounded (5 paths + 'and N more') and stays inside the per-peer cap", async () => {
+  const notes = Array.from({ length: 40 }, (_, i) => ({ id: `f${i}`, path: `dir/f${i}.md`, channel: "caller", delivered: false, reason: "r".repeat(500) }));
+  const peer = /** @type {any} */ ({ name: "peer", capabilities: { walksFilesystem: false }, async health() { return { ok: true }; },
+    async ask() { return { provider: "peer", model: "m", text: "**Verdict**: APPROVE", isError: false, ms: 0, fileNotes: notes }; } });
+  /** @type {string[]} */ const prompts = [];
+  const arbiter = /** @type {any} */ ({ name: "arb", capabilities: {}, async health() { return { ok: true }; },
+    async ask(/** @type {any} */ req) { prompts.push(req.prompt); return { provider: "arb", model: "m", text: "**Verdict**: APPROVE", isError: false, ms: 0 }; } });
+  await runToConvergence([peer], { prompt: "plan" }, { arbiter, quorumFloor: 1 });
+  const adj = prompts.find((p) => p.startsWith("ADJUDICATE")) || "";
+  const line = (adj.match(/\(Files not delivered to this voice: [^\n]*/) || [""])[0];
+  assert.match(line, /dir\/f4\.md/);
+  assert.doesNotMatch(line, /dir\/f5\.md/);
+  assert.match(line, /and 35 more\)$/);
+  assert.ok(line.length < 3000);
+  const peerBlock = adj.slice(adj.indexOf("Peer peer"), adj.indexOf("End with"));
+  assert.ok(peerBlock.length <= 3000 + 20);
+  const long = "x".repeat(5000) + "\n**Verdict**: APPROVE";
+  const syn = buildArbiterPrompt("q", /** @type {any} */ ([{ provider: "p", text: long, fileNotes: notes, isError: false }]));
+  const block = syn.slice(syn.indexOf("### Opinion 1"), syn.indexOf("## Your verdict"));
+  assert.ok(block.length <= 3000 + 40, `block ${block.length}`);
+  assert.match(block, /and 35 more\)/);
+});
+
+test("RVF11: an orientation symlink aliasing a review file is dropped", async () => {
+  const fsx = require("node:fs"), os = require("node:os"), pathx = require("node:path");
+  const root = fsx.realpathSync(fsx.mkdtempSync(pathx.join(os.tmpdir(), "rvf11-")));
+  fsx.writeFileSync(pathx.join(root, "doc.md"), "D");
+  fsx.symlinkSync(pathx.join(root, "doc.md"), pathx.join(root, "README.md"));
+  const blind = fullRecorder("blind", false);
+  const review = [{ id: "review:doc.md", path: "doc.md", real: pathx.join(root, "doc.md"), text: "SNAP", bytes: 4 }];
+  await askAll([blind.provider], { prompt: "p", cwd: root }, { orientationFiles: [{ path: "README.md" }], blindFiles: review });
+  assert.deepEqual(blind.reqs[0].files.map((/** @type {any} */ f) => f.channel), ["review"]);
 });

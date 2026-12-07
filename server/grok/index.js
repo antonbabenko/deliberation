@@ -1298,9 +1298,11 @@ const handlers = {
       sessions.set(threadId, [...turnsForPersist, { role: "assistant", text: out.text, items: out.output || undefined }]);
 
       if (shouldRespond) {
-        const result = { content: [{ type: "text", text: out.text }], threadId };
-        if (out.ownedIds.length) result.uploadedFileIds = out.ownedIds;
         const fileNotes = (out.fileDelivery || []).filter((r) => !r.delivered);
+        // A client that forwards only `content` still sees the skips, as one bounded trailing line.
+        const tail = fileNotes.length ? `\n\n[attachments not delivered: ${require("../../core/review-files.js").undeliveredSummary(fileNotes)}]` : "";
+        const result = { content: [{ type: "text", text: out.text + tail }], threadId };
+        if (out.ownedIds.length) result.uploadedFileIds = out.ownedIds;
         if (fileNotes.length) result.fileNotes = fileNotes;
         sendResponse(id, result);
       }

@@ -226,6 +226,22 @@ test("G6: grok with files:[{file_id}] references it in input without uploading",
   }
 });
 
+test("G7b: undelivered attachments ride the content text as one bounded trailing line", async () => {
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "grok-empty-"));
+  const { server, base } = await startMock((req, res) => reply(res, 200, { output: [{ content: [{ type: "output_text", text: "done" }] }] }));
+  const child = startGrokBridge({ XAI_API_KEY: "test", XAI_API_BASE: base });
+  const rpc = rpcClient(child);
+  try {
+    await rpc.request({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    const r = await rpc.request({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "grok", arguments: { prompt: "review", files: [{ dir: "." }], cwd: empty } } });
+    assert.equal(r.result.content[0].text, "done\n\n[attachments not delivered: . (dir matched no files)]");
+    assert.equal(r.result.fileNotes.length, 1);
+  } finally {
+    child.stdin.end();
+    server.close();
+  }
+});
+
 test("G7: grok with files:[{path}] uploads then references the returned file_id", async () => {
   const tmp = path.join(os.tmpdir(), `grok-up-${Date.now()}.txt`);
   fs.writeFileSync(tmp, "file body");

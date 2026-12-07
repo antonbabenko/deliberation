@@ -146,3 +146,13 @@ test("RF11: control characters are rejected; paths that normalize alike are kept
   fs.writeFileSync(path.join(root, "b.md"), "B");
   assert.deepEqual(asAny(rf.initReviewFiles(root, ["a.md", "./a.md", path.join(root, "a.md"), "b.md"])).paths, ["a.md", "b.md"]);
 });
+
+test("RF12: with a symlinked cwd, an absolute path is accepted through either the link or the real root", () => {
+  const root = tmp();
+  fs.writeFileSync(path.join(root, "a.md"), "A");
+  fs.writeFileSync(path.join(root, "b.md"), "B");
+  const link = path.join(tmp(), "link");
+  fs.symlinkSync(root, link);
+  const ok = asAny(rf.initReviewFiles(link, [path.join(link, "a.md"), path.join(root, "b.md"), path.join(root, "a.md")]));
+  assert.deepEqual(ok.paths, ["a.md", "b.md"]);
+});
