@@ -243,7 +243,9 @@ in-memory `LoopState` for that `sessionId` may be gone, so recover by re-running
 
    **Reviewing a diff:** write it to a file inside the repo first, for example
    `git diff master...HEAD > .review/pr.diff` (`.review/` is gitignored), and pass that
-   path. Never stage it under `.git/`: Gemini (agy) treats `.git/` as outside the
+   path. Over 256 KiB, split it by path into `.review/pr-N.diff` parts that together cover
+   the whole diff and pass every part; if it still cannot fit the limits, stop and report
+   it. Never stage it under `.git/`: Gemini (agy) treats `.git/` as outside the
    workspace and denies the read in print mode (`errorKind: "permission"`), and an
    advisory Gemini run has no shell, so it cannot run `git diff` itself.
 
