@@ -86,7 +86,8 @@ ${tbl('Consensus settings, under the consensus key', ['Key', 'Default', 'What it
   [c('maxWallMs'), `${d('consensus.maxWallMs')} (${wallMin} min)`, `Wall-time budget of the server-side loop. It stops before the next round with ${c('stopReason')} ${c('budget-exhausted')} and never aborts a call in flight.`],
 ])}
 <p>A reviewer that fails two rounds running is dropped from the panel and reported once under ${c('droppedProviders')}. The confidence label follows how fast the run settled: round 1 is high, rounds 2 and 3 are medium, rounds 4 and 5 are low.</p>
-<p>Two entry points share the engine. ${c('consensus-step')} lets the host agent drive the loop as arbiter, one action per call: ${c('init')}, ${c('record_blind')}, ${c('dispatch_peers')}, ${c('submit_adjudication')}, ${c('submit_revision')}. ${c('consensus')} runs the whole loop server-side with a provider as arbiter.</p>`,
+<p>Two entry points share the engine. ${c('consensus-step')} lets the host agent drive the loop as arbiter, one action per call: ${c('init')}, ${c('record_blind')}, ${c('dispatch_peers')}, ${c('submit_adjudication')}, ${c('submit_revision')}. ${c('consensus')} runs the whole loop server-side with a provider as arbiter.</p>
+<p>Pass the files under review as ${c('files')} on ${c('init')}: each round the server reads them again and attaches the same text to every reviewer that cannot read your repo, while Codex and Gemini on ${c('agy')} read them from disk. Each opinion says whether it ${c('sawFiles')}, and ${c('fileBlind')} lists the reviewers that did not.</p>`,
     },
     {
       id: 'providers',
