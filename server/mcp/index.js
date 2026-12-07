@@ -8,6 +8,7 @@ const { makeRegistry, pinAlias } = require("../../core/registry.js");
 const { providerEnabled, disabledMessage } = require("../../core/provider.js");
 const { askAll, askOne, consensus, runToConvergence } = require("../../core/orchestrate.js");
 const { orientationFilesFor } = require("../../core/orientation.js");
+const reviewFiles = require("../../core/review-files.js");
 const { resolveProject } = require("../../core/project.js");
 const { PROMPTS } = require("../../core/prompts/index.js");
 const analyzeCore = require("../../core/analyze.js");
@@ -214,7 +215,13 @@ function consensusStepInputSchema() {
       decisions: { type: "array", description: "submit_adjudication only: per-issue rulings, each { source, category, description, action: accept|dismiss|defer, reason }; dismiss/defer require a reason." },
       revisedPlan: { type: "string", description: "submit_revision only: the full revised plan addressing accepted issues." },
       diffSummary: { type: "string", description: "submit_revision only: one line summarizing what changed." },
-      cwd: { type: "string", description: "dispatch_peers only: working directory the peer providers run in." },
+      cwd: { type: "string", description: "init: the review root, required when `files` is given (files resolve against it). dispatch_peers: working directory the peer providers run in; with review files it must be the init root (omit it to use that root)." },
+      files: {
+        type: "array",
+        maxItems: 20,
+        description: "init only: up to 20 files under review, as paths relative to `cwd`. Each dispatch_peers reads them fresh (256 KiB per file, 1 MiB in total, UTF-8 text only) and sends the same text to every file-blind voice; voices that read the repo get the path list. Any unreadable file fails the dispatch before any provider is called.",
+        items: { type: "object", required: ["path"], additionalProperties: false, properties: { path: { type: "string", minLength: 1, description: "File path relative to the init cwd; must stay inside it." } } },
+      },
     },
   };
 }
@@ -836,6 +843,8 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
     // synthesize-mode fields: free-text synthesis + the mode flag (so revisit replays the mode).
     if (typeof parts.synthesis === "string") record.synthesis = parts.synthesis;
     if (typeof parts.synthesizeAlways === "boolean") record.synthesizeAlways = parts.synthesizeAlways;
+    // consensus-step review files: metadata only. session-revisit reads `files`, never this.
+    if (parts.reviewFiles) record.reviewFiles = parts.reviewFiles;
     try {
       sessions.writeSession(record, { dir: sessionsDir, maxRecords: cfg.maxRecords, maxAgeDays: cfg.maxAgeDays });
       return { id, errorCode: null };
@@ -889,6 +898,7 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
       converged: state.status === "converged",
       confidence,
       rounds: state.round,
+      reviewFiles: Array.isArray(state.reviewFiles) && state.reviewFiles.length ? { root: state.reviewRoot, paths: state.reviewFiles } : undefined,
     };
     const { id, errorCode } = runContext.run(state.provenance||runContext.getStore(),()=>persistRun("consensus", req, ex, parts));
     if (!id) emitPersistFailed(loopSid, errorCode);
@@ -1248,6 +1258,33 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
   }
 
   /**
+   * Per voice: did it see the files under review? Errored -> false. A voice that reads the
+   * repo (walksFilesystem !== false) -> true when there are review files. A file-blind voice
+   * -> true iff its bridge reported every review id delivered (a missing row is undelivered;
+   * orientation rows never count). With no review files, walkers true and blind voices false.
+   * @param {Provider[]} selected
+   * @param {import("../../core/types.js").DelegationResult[]} res  same order as selected
+   * @param {import("../../core/review-files.js").ReviewBlock[]|undefined} blindFiles
+   * @returns {{sawFiles:boolean, fileNotes:any[]}[]}
+   */
+  function sawFilesOf(selected, res, blindFiles) {
+    const expected = Array.isArray(blindFiles) ? blindFiles : [];
+    return res.map((r, i) => {
+      if (r.isError) return { sawFiles: false, fileNotes: [] };
+      const blind = !!(selected[i] && selected[i].capabilities && selected[i].capabilities.walksFilesystem === false);
+      if (!blind) return { sawFiles: true, fileNotes: [] };
+      if (!expected.length) return { sawFiles: false, fileNotes: [] };
+      const rows = Array.isArray(r.fileDelivery) ? r.fileDelivery.filter((d) => d && d.channel === "review") : [];
+      const fileNotes = expected.flatMap((b) => {
+        const hit = rows.find((d) => d.id === b.id);
+        if (hit && hit.delivered) return [];
+        return [hit || { id: b.id, path: b.path, channel: "review", delivered: false, reason: "no delivery row" }];
+      });
+      return { sawFiles: fileNotes.length === 0, fileNotes };
+    });
+  }
+
+  /**
    * Client-driven, host-arbitrated consensus loop - one action per MCP call,
    * LoopState carried in the ephemeral loop store by sessionId. The host model
    * supplies the blind verdict / adjudication / revision (visible in its
@@ -1263,7 +1300,21 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
   async function runConsensusStep(args, expert, toolStartedAt = Date.now()) {
     const action = String(args.action || "");
     try {
+      if (action !== "init" && args.files !== undefined) return { error: "files-init-only", note: "files are given once, at init" };
       if (action === "init") {
+        // Files under review: validated (and read once) here, snapshotted again at every dispatch.
+        /** @type {{root:string, paths:string[]}|null} */
+        let review = null;
+        if (args.files !== undefined) {
+          const parsed = reviewFiles.parseFilesArg(args.files);
+          if ("error" in parsed) return parsed;
+          if (parsed.paths.length) {
+            if (typeof args.cwd !== "string" || !args.cwd) return { error: "cwd-required", note: "init needs cwd (the review root) when files are given" };
+            const ok = reviewFiles.initReviewFiles(args.cwd, parsed.paths);
+            if ("error" in ok) return ok;
+            review = /** @type {{root:string, paths:string[]}} */ (ok);
+          }
+        }
         const cfg = dispatchConfig() || {};
         const cc = cfg.consensus || {};
         const maxRounds = Number.isInteger(cc.maxRounds) && cc.maxRounds > 0 ? cc.maxRounds : undefined;
@@ -1286,7 +1337,7 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
         // later step checks it, so flipping dashboard.enabled mid-loop cannot leave a run with
         // no run_start or no run_end.
         const journaled = journal.enabled();
-        loopStore.put(sid, { ...entered.state, originalPrompt, startedAt: Date.now(), journaled, config:cfg, pinnedProviders:allCandidates, provenance:{...require('../../core/config-history.js').safeProvenance(runContext.getStore()),runId:sid} });
+        loopStore.put(sid, { ...entered.state, originalPrompt, ...(review ? { reviewFiles: review.paths, reviewRoot: review.root } : {}), startedAt: Date.now(), journaled, config:cfg, pinnedProviders:allCandidates, provenance:{...require('../../core/config-history.js').safeProvenance(runContext.getStore()),runId:sid} });
         if (journaled) {
           // The panel as config sees it (no health probe): dispatch_peers re-selects each round.
           /** @type {string[]} */ let names = [];
@@ -1326,6 +1377,20 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
         // peerPrompt was stashed on entry to await_blind; fall back to the plan
         // text (NOT prepareRound, which is guarded to await_blind and would throw).
         const peerPrompt = cur.peerPrompt || cur.currentPlan || "";
+        // Review files: one snapshot per dispatch, BEFORE the fan-out. Any failure sends nothing.
+        const hasReview = Array.isArray(cur.reviewFiles) && cur.reviewFiles.length > 0;
+        /** @type {import("../../core/review-files.js").ReviewBlock[]|undefined} */
+        let blindFiles;
+        if (hasReview) {
+          if (typeof args.cwd === "string") {
+            let real = "";
+            try { real = require("node:fs").realpathSync(args.cwd); } catch { /* mismatch below */ }
+            if (real !== cur.reviewRoot) return { error: "cwd-mismatch", note: "dispatch_peers cwd must be the init cwd when review files were given; omit it to use that root" };
+          }
+          const snap = reviewFiles.snapshotReviewFiles(cur.reviewRoot, cur.reviewFiles);
+          if ("error" in snap) return snap;
+          blindFiles = snap.files;
+        }
         // One resolved expert for selection, persona, and the request - consistent.
         const ex = cur.expert || expert || undefined;
         const { providers: allCandidates, unavailable } = registry.selectForConsensus({ config: dispatchConfig() || {}, expert: ex || "", unhealthy: await unhealthyMap(providers) });
@@ -1363,11 +1428,14 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
         if (!selected.length) return terminateLoop(sid, cur, dropped.length ? "all-providers-circuit-broken" : "no-providers", dropped);
         if (selected.length < cur.quorumFloor) return terminateLoop(sid, cur, "quorum-lost", dropped);
         /** @type {DelegationRequest} */
-        const peerReq = { prompt: peerPrompt, expert: ex,signal:runContext.getStore()?.signal,provenance:cur.provenance,timeoutPolicy:cur.config?.timeoutPolicy,deadlineAt:budgetMs===null?undefined:cur.startedAt+budgetMs, cwd: typeof args.cwd === "string" ? args.cwd : undefined };
+        const peerReq = { prompt: peerPrompt, expert: ex,signal:runContext.getStore()?.signal,provenance:cur.provenance,timeoutPolicy:cur.config?.timeoutPolicy,deadlineAt:budgetMs===null?undefined:cur.startedAt+budgetMs, cwd: hasReview ? cur.reviewRoot : typeof args.cwd === "string" ? args.cwd : undefined,
+          // Peers keep no conversation: review text must not linger in a provider's thread store.
+          retain: false };
         const lg = currentLogger();
         try { lg.logEvent({ event: "dispatch_start", at: Date.now(), tool: "consensus", round: cur.round, voices: selected.length }); } catch { /* never break */ }
         jemit("state", { state: "peers", round: cur.round, status: cur.status });
-        const peerResults = await askAll(selected, withPersona(peerReq, ex), { logger: lg, tool: "consensus", orientationFiles: orient(peerReq), startedAt: toolStartedAt, trace: { journal:cur.journaled?journal:NULL_JOURNAL, runId: sid, role: "peer", round: cur.round,provenance:cur.provenance } });
+        const peerResults = await askAll(selected, withPersona(peerReq, ex), { logger: lg, tool: "consensus", orientationFiles: orient(peerReq), startedAt: toolStartedAt, blindFiles, trace: { journal:cur.journaled?journal:NULL_JOURNAL, runId: sid, role: "peer", round: cur.round,provenance:cur.provenance } });
+        const seen = sawFilesOf(selected, peerResults, blindFiles);
         const results = peerResults.map((r) =>
           r.isError
             ? { source: r.provider, provenance:r.provenance,cached:r.cached,isError: true, errorKind: r.errorKind, message: plainMessage(r.message), verdict: null, criticalIssues: [], model: r.model, reasoningEffort: r.reasoningEffort ?? null, ms: r.ms }
@@ -1393,7 +1461,11 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
           // A dissent with no `[category]` bullets would otherwise reach the adjudicator as
           // "REQUEST_CHANGES (0 critical)" - nothing to accept or dismiss, so the same dissent
           // returns every round. Such a voice carries a bounded excerpt of its text instead.
-          opinions: results.map((r) => ({ source: r.source, isError: r.isError, errorKind: r.errorKind, ...(r.isError && r.message ? { message: r.message } : {}), verdict: r.verdict, criticalIssues: r.criticalIssues, ...(dissentExcerpt(r) ? { excerpt: dissentExcerpt(r) } : {}), model: r.model, reasoningEffort: r.reasoningEffort, ms: r.ms })),
+          // sawFiles is a flag for the arbiter only; quorum and convergence ignore it.
+          opinions: results.map((r, i) => ({ source: r.source, isError: r.isError, errorKind: r.errorKind, ...(r.isError && r.message ? { message: r.message } : {}), verdict: r.verdict, criticalIssues: r.criticalIssues, ...(dissentExcerpt(r) ? { excerpt: dissentExcerpt(r) } : {}), model: r.model, reasoningEffort: r.reasoningEffort, ms: r.ms,
+            sawFiles: seen[i].sawFiles, ...(seen[i].fileNotes.length ? { fileNotes: seen[i].fileNotes } : {}) })),
+          // Non-errored voices that did not see the files under review (all blind voices when there are none).
+          fileBlind: results.filter((r, i) => !r.isError && !seen[i].sawFiles).map((r) => r.source),
           // Peers the breaker has removed. Reported so the panel can say so ONCE
           // instead of relisting them as ERRORED every round.
           ...(newlyDropped.length ? { droppedProviders: newlyDropped } : {}),
@@ -1448,7 +1520,7 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
         // Re-stash originalPrompt EXPLICITLY across the revision loop-back (defensive,
         // mirrors the peerPrompt pin in record_blind) so a future pure-machine refactor
         // can't silently drop it and persist a revised plan as `question`.
-        loopStore.put(sid, { ...entered.state, originalPrompt: cur.originalPrompt, startedAt: cur.startedAt, journaled: cur.journaled });
+        loopStore.put(sid, { ...entered.state, originalPrompt: cur.originalPrompt, reviewFiles: cur.reviewFiles, reviewRoot: cur.reviewRoot, startedAt: cur.startedAt, journaled: cur.journaled });
         return { sessionId: sid, status: entered.state.status, round: entered.state.round, blindPrompt: entered.blindPrompt, note: "next round - write your blind verdict, then call record_blind" };
       }
 

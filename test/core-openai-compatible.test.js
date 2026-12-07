@@ -92,14 +92,28 @@ test("OR-fs: capabilities.walksFilesystem is false (OpenRouter cannot walk the r
   assert.equal(p.capabilities.walksFilesystem, false);
 });
 
-test("OC7: inlineFiles skip notes are surfaced in the result text (no silent drop)", async () => {
+test("OC7: skipped files are reported as fileNotes, never appended to the reply text", async () => {
   process.env.FAKE_KEY = "k";
-  const withNotes = { ...fakeBridge, inlineFiles: () => ({ blocks: [], notes: ["big.bin: skipped (binary)"] }) };
+  const row = { id: "big.bin", path: "big.bin", channel: /** @type {const} */ ("caller"), delivered: false, reason: "skipped (binary)" };
+  const withNotes = { ...fakeBridge, inlineFiles: () => ({ blocks: [], notes: ["big.bin: skipped (binary)"], fileDelivery: [row] }) };
   const p = makeOpenAICompatibleProvider({ name: "openrouter", apiBase: "http://x", apiKeyEnv: "FAKE_KEY",
     resolveModel: () => "m", bridge: withNotes });
-  const r = await p.ask({ prompt: "x", files: [{ path: "big.bin" }] });
+  const r = /** @type {any} */ (await p.ask({ prompt: "x", files: [{ path: "big.bin" }] }));
   assert.equal(r.isError, false);
-  assert.match(r.text, /\[files\] big\.bin: skipped \(binary\)/);
+  assert.doesNotMatch(r.text, /\[files\]/);
+  assert.deepEqual(r.fileNotes, [row]);
+  assert.deepEqual(r.fileDelivery, [row]);
+});
+
+test("OC8: retain:false writes nothing to the conversation store and returns no threadId", async () => {
+  process.env.FAKE_KEY = "k";
+  const p = /** @type {any} */ (makeOpenAICompatibleProvider({ name: "openrouter", apiBase: "http://x", apiKeyEnv: "FAKE_KEY",
+    resolveModel: () => "m", bridge: { ...fakeBridge, inlineFiles: () => ({ blocks: ["=== a ===\nA"], fileDelivery: [] }) } }));
+  const before = p.__sessionCount;
+  const r = await p.ask({ prompt: "x", retain: false, files: [{ path: "a", text: "A", id: "review:a", channel: "review" }] });
+  assert.equal(r.isError, false);
+  assert.equal(r.threadId, undefined);
+  assert.equal(p.__sessionCount, before);
 });
 
 test("OC-timeout-1: opts.timeoutMs is the construction default; req.timeoutMs (a pinned alias) still wins", async () => {

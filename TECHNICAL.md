@@ -19,6 +19,7 @@ and the Gemini recovery paths.
 - [Grok files and cleanup](#grok-files-and-cleanup)
 - [OpenRouter bridge](#openrouter-bridge)
 - [Orientation auto-attach](#orientation-auto-attach)
+- [Files under review (consensus-step)](#files-under-review-consensus-step)
 - [Date grounding](#date-grounding)
 - [Session persistence](#session-persistence)
 - [Dashboard](#dashboard)
@@ -1405,7 +1406,9 @@ request body.
 
 Per-file cap: `OPENROUTER_INLINE_MAX_BYTES` (default 262144 = 256 KB).
 Aggregate cap: `OPENROUTER_INLINE_MAX_TOTAL_BYTES` (default 1048576 = 1 MB).
-Exceeding either cap returns a hard error with counts.
+A file over either cap, a binary file, or a path not found under the roots is skipped and
+reported in the result's `fileNotes` (see [Files under review](#files-under-review-consensus-step)
+for the row shape); it is never appended to the reply text.
 
 A `{path}` entry with `headBytes` (positive integer) is read head-only and truncated
 instead of skipped: content plus the `[truncated: first N of M bytes]` marker stays
@@ -1827,7 +1830,10 @@ request correctly skip the in-session result cache.
 
 **Scope** - orientation is applied to the peer fan-out AND the arbiter blind pass.
 It is NOT applied to the adjudication and revision passes, which reason over peer-opinion
-text rather than repo files directly.
+text rather than repo files directly. On a `consensus-step` dispatch with files under
+review, the review blocks come first and orientation after them, so a bridge that runs out
+of room drops orientation first. Attached entries carry `channel: "orientation"`; an
+orientation file a bridge cannot read is a recorded skip (`fileNotes`), not an error.
 
 **Zero cross-contamination** - the bundle travels in the per-provider `files[]`
 argument, never in the shared `prompt`. The prompt text is byte-identical across
@@ -1845,6 +1851,78 @@ When `orientation.enabled` is `false`, or when you need more than
 as described in the `ask-all` and `consensus` command files. The per-command
 guidance still applies and takes precedence over the auto-attach when you pass your
 own `files`.
+
+## Files under review (consensus-step)
+
+`consensus-step` `init` takes `files: [{ path }]`: the artifact under review and its
+sources. Without it, a file-blind voice (Grok, OpenRouter, Bedrock, Ollama, LM Studio,
+Gemini on the API key) sees only the plan text and the orientation bundle, and can approve a
+document it never saw.
+
+**Input.** At most 20 entries, each exactly `{ path }` with a non-empty string (`dir`,
+`include`/`exclude`/`excludeReset`, `headBytes`, `mode`, `file_id`, `file_url` are
+rejected: `invalid-files`). `cwd` is required with them (`cwd-required`); `files` on any
+other action returns `files-init-only`. The review root is `realpath(cwd)`; paths are
+stored relative to it. Each path is resolved with `path.resolve(root, p)` (never the server
+process directory), realpath'd, and must stay inside the root (`path.relative` is not empty,
+not absolute, and does not start with a `..` segment). `dispatch_peers` `cwd`, when given,
+must realpath to the same root (`cwd-mismatch`); omitted, the root is used, and peers run
+there.
+
+**Snapshot per dispatch.** `init` reads every file once to validate it. Every
+`dispatch_peers` reads them again, BEFORE the fan-out (`core/review-files.js`
+`readReviewFile`): open with `O_RDONLY | O_NONBLOCK | O_NOFOLLOW` (each flag where the
+platform defines it), check after the open that the fd is a regular file with the same
+dev/ino as the path, that the path still realpaths to the same contained file, and, where
+`/proc/self/fd` exists, that the fd points there; then read in a loop to EOF with a cap of
+256 KiB per file and 1 MiB for the whole set. More bytes than the cap, a size that differs
+from the fstat size (the file grew or shrank during the read), a NUL byte, or invalid UTF-8
+reject the file. Any failure returns `{ error: "review-file-invalid", path, reason }` and
+no voice is called (no partial attach). The fd is closed on every path. The text is held in
+memory: every file-blind voice in the round gets the same bytes, Grok gets them inline (no
+upload), and no bridge reopens a review path. Voices that walk the filesystem (Codex,
+Gemini on `agy`) get the path list in their prompt and read the files themselves. A later
+round sees the files as they are then.
+
+**Prompts.** Walkers get `Files under review, relative to your working directory (current
+on-disk state):` and the paths. File-blind voices get `Files under review are attached
+below; the attached text is the current content of each path:` and the paths.
+
+**Delivery.** Review blocks go only to file-blind voices, ahead of the orientation bundle,
+whether or not orientation is on, as `files` entries with `text`, `id: "review:<path>"` and
+`channel: "review"`. They disable the result cache. `consensus-step` peer calls keep no
+conversation: the OpenAI-compatible thread store is not written. The HTTP bridges report
+one row per delivered unit:
+
+```
+fileDelivery: [{ id, path, channel: "review"|"orientation"|"caller", delivered, reason? }]
+```
+
+A caller `{dir}` (on the other tools) gives one row per expanded file plus one row when it
+matched nothing. The undelivered rows are returned as `fileNotes` on the provider result
+(so in the `ask-one`, `ask-all`, `ask-<provider>` and expert envelopes, and on the
+standalone OpenRouter and Grok tools); they are no longer appended to the reply text, where
+the review parser read them as issues. A bridge whose own limit is lower, or whose aggregate
+is full, reports the block undelivered.
+
+**Flags (no effect on quorum or convergence).** Each `dispatch_peers` opinion carries
+`sawFiles`: `false` for an errored voice; `true` for a walker when the loop has review
+files; for a file-blind voice, `true` only when every expected review id has a row with
+`delivered: true` (a missing row counts as undelivered; orientation rows never count).
+Without review files, walkers are `true` and file-blind voices `false`. An opinion also
+carries `fileNotes` for its undelivered review ids. The reply always has `fileBlind`: the
+non-errored voices with `sawFiles: false`.
+
+**Persistence.** A terminal record stores `reviewFiles: { root, paths }` as metadata only.
+`session-revisit` never attaches them again.
+
+**Threat notes.** The bytes of every file under review go to each file-blind voice's
+endpoint: OpenRouter, xAI, Bedrock, and the `apiBase` of Ollama and LM Studio, which may be a
+remote host. Pass only files you would send there. Node 18 has no `openat` or `O_BENEATH`,
+so a swap of an intermediate directory between the realpath and the open is caught by the
+post-open checks only where `/proc/self/fd` exists (Linux); on other platforms that race
+remains. The final path component is covered everywhere by `O_NOFOLLOW` and the dev/ino
+check.
 
 ## Date grounding
 
@@ -1950,7 +2028,8 @@ surfaces.
   blindVerdict|null, verdict|null,                      // verdict = loop enum (null in synthesize mode)
   synthesis?|null, synthesizeAlways?,                   // synthesis = free-text (synthesize runs)
   arbiter: { mode, provider }|null, warnings: [], annotations: [{ note, at }],
-  converged?, confidence?, rounds? }                    // consensus LOOP summary
+  converged?, confidence?, rounds?,                     // consensus LOOP summary
+  reviewFiles?: { root, paths } }                       // consensus-step files under review (metadata; never re-attached)
 ```
 
 A single stamp - no dual-version support (pre-1.0, no users). `readSession` returns the
@@ -2114,7 +2193,7 @@ debug log, whose `ALLOWED_KEYS` whitelist is unchanged and still excludes all co
 |------|-----------------|---------------------------------------------|
 | `run_start` | `tool`, `pid`, `procStartedAt`, `expert`, `workflow` (`single` \| `fanout` \| `consensus-step` \| `consensus`), `providers[]`, `project` (`{id, name, root, ws}`) | `prompt` |
 | `state` | `state`, `round`, `status`, `verdicts[]` (`{provider, verdict, categories[]}`, on adjudicate) | none |
-| `call_start` | `callId`, `provider`, `model`, `role` (`peer` \| `arbiter` \| `blind` \| `single`), `round`, `timeoutMs`, `reasoningEffort`, `promptChars`, `fileCount`, `orientationFiles`, `fileBytes`, `grantedMs`, `hostCapMs`, `ceilingSource` (`own` \| `shared` \| `outer` \| `host`), `sharedBy[]`, `sharedLimitMs` | `request` |
+| `call_start` | `callId`, `provider`, `model`, `role` (`peer` \| `arbiter` \| `blind` \| `single`), `round`, `timeoutMs`, `reasoningEffort`, `promptChars`, `fileCount`, `orientationFiles`, `reviewFiles`, `fileBytes`, `grantedMs`, `hostCapMs`, `ceilingSource` (`own` \| `shared` \| `outer` \| `host`), `sharedBy[]`, `sharedLimitMs` | `request` |
 | `call_end` | `callId`, `provider`, `model`, `ms`, `usage`, `isError`, `errorKind`, `errorCode`, `verdict`, `criticalIssues[].category` | `response`, `message` (the error text of a failed call), `criticalIssues[].description` |
 | `arbiter` | `action` (`record_blind` \| `submit_adjudication` \| `submit_revision`), `round`, `verdict`, `decisions[]` (`{source, category, action}`, consensus-step adjudication only) | `text`, `decisions[].description`, `decisions[].reason` |
 | `run_end` | `status` (`converged` \| `unresolved` \| `done` \| `error`), `stopReason`, `rounds`, `droppedProviders[]` | `finalReport` |
@@ -2149,11 +2228,11 @@ the ids. Runs recorded before `ws` existed are normalized when the dashboard rea
 its remote group; otherwise the run keeps its old group and gets a `ws` from the root path.
 Nothing in the journal is rewritten.
 
-**Request size** (`promptChars`, `fileCount`, `orientationFiles`, `fileBytes`) is measured
-on the request as `callProvider` sends it: after orientation files are attached and after
+**Request size** (`promptChars`, `fileCount`, `orientationFiles`, `reviewFiles`, `fileBytes`) is measured
+on the request as `callProvider` sends it: after orientation and review files are attached and after
 consensus builds its peer or arbiter prompt, because that is what the provider has to read.
 Persona text and the grounding note added inside each bridge are not counted (a constant
-per provider). `fileBytes` is the sum of `stat` sizes of `{path}` attachments, and null,
+per provider). `fileBytes` is the sum of `stat` sizes of `{path}` attachments (the text size of a review block), and null,
 never a partial sum, when any attachment is a `{dir}`, an upload id, a URL, fails to stat,
 or there are more than 50.
 

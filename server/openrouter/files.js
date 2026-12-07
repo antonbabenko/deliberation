@@ -46,31 +46,43 @@ function resolveUnderRoots(p, roots) {
   return null;
 }
 
-// Turn a `files` param into { blocks: string[], notes: string[] }.
-// blocks are "=== <name> ===\n<content>" text segments; notes record skips.
+// Turn a `files` param into { blocks: string[], notes: string[], fileDelivery: object[] }.
+// blocks are "=== <name> ===\n<content>" text segments; fileDelivery has one row per unit
+// ({ id, path, channel, delivered, reason? }); notes are the undelivered rows as text.
+// An entry with `text` (a consensus-step review block) is sent from memory: its path is a
+// label and is never read.
 function inlineFiles(files, opts = {}) {
   const roots = (opts.roots && opts.roots.length) ? opts.roots : [process.cwd()];
   const perFileCap = opts.perFileCap != null ? opts.perFileCap : DEFAULT_PER_FILE_CAP;
   const totalCap = opts.totalCap != null ? opts.totalCap : DEFAULT_TOTAL_CAP;
   const blocks = [];
-  const notes = [];
+  const fileDelivery = [];
   let total = 0;
 
-  function addFile(abs, label, headBytes) {
+  function row(entry, p, delivered, reason) {
+    fileDelivery.push({ id: entry.id || p, path: p, channel: entry.channel || "caller", delivered, ...(reason ? { reason } : {}) });
+  }
+
+  function addBuf(entry, p, label, buf) {
+    if (!isProbablyText(buf)) { row(entry, p, false, "skipped (binary)"); return; }
+    if (total + buf.length > totalCap) { row(entry, p, false, `omitted (aggregate inline budget ${totalCap} bytes exceeded)`); return; }
+    total += buf.length;
+    blocks.push(`=== ${label} ===\n${buf.toString("utf8")}`);
+    row(entry, p, true);
+  }
+
+  function addFile(entry, abs, p, label, headBytes) {
     let buf;
     if (headBytes !== undefined) {
       // Head read: truncates instead of skipping, and content plus marker stays within perFileCap.
-      try { ({ buf } = readHead(abs, headBytes, perFileCap)); } catch (e) { notes.push(`${label}: skipped (read error: ${e.message})`); return; }
+      try { ({ buf } = readHead(abs, headBytes, perFileCap)); } catch (e) { row(entry, p, false, `skipped (read error: ${e.message})`); return; }
     } else {
       let st;
-      try { st = fs.statSync(abs); } catch (e) { notes.push(`${label}: skipped (stat error: ${e.message})`); return; }
-      if (st.size > perFileCap) { notes.push(`${label}: skipped (${st.size} bytes > per-file cap ${perFileCap})`); return; }
-      try { buf = fs.readFileSync(abs); } catch (e) { notes.push(`${label}: skipped (read error: ${e.message})`); return; }
+      try { st = fs.statSync(abs); } catch (e) { row(entry, p, false, `skipped (stat error: ${e.message})`); return; }
+      if (st.size > perFileCap) { row(entry, p, false, `skipped (${st.size} bytes > per-file cap ${perFileCap})`); return; }
+      try { buf = fs.readFileSync(abs); } catch (e) { row(entry, p, false, `skipped (read error: ${e.message})`); return; }
     }
-    if (!isProbablyText(buf)) { notes.push(`${label}: skipped (binary)`); return; }
-    if (total + buf.length > totalCap) { notes.push(`${label}: omitted (aggregate inline budget ${totalCap} bytes exceeded)`); return; }
-    total += buf.length;
-    blocks.push(`=== ${label} ===\n${buf.toString("utf8")}`);
+    addBuf(entry, p, label, buf);
   }
 
   for (const entry of files || []) {
@@ -82,13 +94,17 @@ function inlineFiles(files, opts = {}) {
       if (!isValidHeadBytes(entry.headBytes)) throw new Error("headBytes must be a positive integer");
       if (entry.mode === "upload") throw new Error('headBytes cannot be combined with mode "upload"');
     }
-    if (entry.path) {
+    if (entry.path && typeof entry.text === "string") {
+      const buf = Buffer.from(entry.text, "utf8");
+      if (buf.length > perFileCap) { row(entry, entry.path, false, `skipped (${buf.length} bytes > per-file cap ${perFileCap})`); continue; }
+      addBuf(entry, entry.path, entry.path, buf);
+    } else if (entry.path) {
       const abs = resolveUnderRoots(entry.path, roots);
-      if (!abs) { notes.push(`${entry.path}: skipped (not found under roots)`); continue; }
-      addFile(abs, path.basename(entry.path), entry.headBytes);
+      if (!abs) { row(entry, entry.path, false, "skipped (not found under roots)"); continue; }
+      addFile(entry, abs, entry.path, path.basename(entry.path), entry.headBytes);
     } else if (entry.dir) {
       const absDir = resolveUnderRoots(entry.dir, roots);
-      if (!absDir) { notes.push(`${entry.dir}: skipped (dir not found under roots)`); continue; }
+      if (!absDir) { row(entry, entry.dir, false, "skipped (dir not found under roots)"); continue; }
       const exclude = entry.excludeReset === true ? (entry.exclude || []) : [...DEFAULT_EXCLUDE, ...(entry.exclude || [])];
       let walked;
       try {
@@ -99,13 +115,19 @@ function inlineFiles(files, opts = {}) {
           maxBytes: entry.maxBytes || 128 * 1024 * 1024,
         }));
       } catch (e) {
-        notes.push(`${entry.dir}: skipped (${e.message})`);
+        row(entry, entry.dir, false, `skipped (${e.message})`);
         continue;
       }
-      for (const w of walked) addFile(w.abs, path.relative(absDir, w.abs) || path.basename(w.abs));
+      if (!walked.length) { row(entry, entry.dir, false, "skipped (dir matched no files)"); continue; }
+      for (const w of walked) {
+        const rel = path.relative(absDir, w.abs) || path.basename(w.abs);
+        const p = path.join(entry.dir, rel);
+        addFile({ ...entry, id: p }, w.abs, p, rel);
+      }
     }
   }
-  return { blocks, notes };
+  const notes = fileDelivery.filter((r) => !r.delivered).map((r) => `${path.basename(r.path)}: ${r.reason}`);
+  return { blocks, notes, fileDelivery };
 }
 
 module.exports = { inlineFiles, DEFAULT_PER_FILE_CAP, DEFAULT_TOTAL_CAP };

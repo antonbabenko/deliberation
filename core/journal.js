@@ -71,7 +71,7 @@ const JOURNAL_KEYS = Object.freeze({
     content: Object.freeze([]),
   }),
   call_start: Object.freeze({
-    meta: Object.freeze(["callId", "provider", "model", "role", "round", "timeoutMs", "reasoningEffort", "settings", "configuredTimeoutMs", "deadlineAt", "limitingReason", "promptChars", "fileCount", "orientationFiles", "fileBytes", "grantedMs", "hostCapMs", "ceilingSource", "sharedBy", "sharedLimitMs"]),
+    meta: Object.freeze(["callId", "provider", "model", "role", "round", "timeoutMs", "reasoningEffort", "settings", "configuredTimeoutMs", "deadlineAt", "limitingReason", "promptChars", "fileCount", "orientationFiles", "reviewFiles", "fileBytes", "grantedMs", "hostCapMs", "ceilingSource", "sharedBy", "sharedLimitMs"]),
     content: Object.freeze(["request"]),
   }),
   call_end: Object.freeze({
@@ -222,7 +222,7 @@ function buildFields(kind, fields, isContent) {
 }
 
 const CEILING_SOURCES = new Set(["own", "shared", "outer", "host"]);
-const NUM_OR_NULL_KEYS = ["promptChars", "fileCount", "orientationFiles", "fileBytes", "grantedMs", "hostCapMs", "sharedLimitMs"];
+const NUM_OR_NULL_KEYS = ["promptChars", "fileCount", "orientationFiles", "reviewFiles", "fileBytes", "grantedMs", "hostCapMs", "sharedLimitMs"];
 
 /**
  * Keep the analyzer fields in the shape it reads, dropping anything else: a

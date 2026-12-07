@@ -214,7 +214,7 @@ test("JOURNAL_KEYS matches the spec table for all six kinds", () => {
   assert.deepEqual(JOURNAL_KEYS.run_start.content, ["prompt"]);
   assert.deepEqual(JOURNAL_KEYS.state.meta, ["state", "round", "status", "verdicts"]);
   assert.deepEqual(JOURNAL_KEYS.state.content, []);
-  assert.deepEqual(JOURNAL_KEYS.call_start.meta, ["callId", "provider", "model", "role", "round", "timeoutMs", "reasoningEffort", "settings", "configuredTimeoutMs", "deadlineAt", "limitingReason", "promptChars", "fileCount", "orientationFiles", "fileBytes", "grantedMs", "hostCapMs", "ceilingSource", "sharedBy", "sharedLimitMs"]);
+  assert.deepEqual(JOURNAL_KEYS.call_start.meta, ["callId", "provider", "model", "role", "round", "timeoutMs", "reasoningEffort", "settings", "configuredTimeoutMs", "deadlineAt", "limitingReason", "promptChars", "fileCount", "orientationFiles", "reviewFiles", "fileBytes", "grantedMs", "hostCapMs", "ceilingSource", "sharedBy", "sharedLimitMs"]);
   assert.deepEqual(JOURNAL_KEYS.call_start.content, ["request"]);
   assert.deepEqual(JOURNAL_KEYS.call_end.meta, ["callId", "provider", "model", "ms", "usage", "isError", "errorKind", "errorCode", "verdict", "criticalIssues[].category", "cached", "provenance", "reasoningEffort"]);
   assert.deepEqual(JOURNAL_KEYS.call_end.content, ["response", "message", "criticalIssues[].description"]);

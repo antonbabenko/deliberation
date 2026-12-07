@@ -9,6 +9,20 @@
  * @property {string} [file_url]
  * @property {("auto"|"inline"|"upload")} [mode]
  * @property {number} [headBytes]  path entries only: read at most this many bytes (head truncation; see core/head-read.js)
+ * @property {string} [text]  in-memory content of `path` (a consensus-step review file); bridges send it and never read `path`
+ * @property {string} [id]  delivery id reported back in fileDelivery (review blocks: `review:<path>`)
+ * @property {("review"|"orientation")} [channel]  why the server attached this entry; absent for caller files
+ */
+
+/**
+ * One delivered (or not) unit of attached files, reported by the HTTP bridges. A caller
+ * `{dir}` gives one row per expanded child, plus one row when it matched nothing.
+ * @typedef {Object} FileDelivery
+ * @property {string} id
+ * @property {string} path
+ * @property {("review"|"orientation"|"caller")} channel
+ * @property {boolean} delivered
+ * @property {string} [reason]  why it was not delivered
  */
 
 /**
@@ -31,6 +45,7 @@
  * @property {number}  [timeoutMs]
  * @property {number}  [hostBudgetRemainingMs]  what is left of the host's per-tool-call cap (MCP_TOOL_TIMEOUT) for this leg; stamped by core/host-budget.js fitToHostBudget, read by the adapters' clamp
  * @property {string}  [threadId]
+ * @property {boolean} [retain]  false: a multi-turn provider keeps no conversation for this call (consensus-step peers)
  * @property {string}  [expert]
  * @property {string}  [model]
  * @property {string}  [preset]
@@ -73,6 +88,8 @@
  * @property {Usage}    [usage]  HTTP-provider token usage; absent for CLIs.
  * @property {any} [provenance]
  * @property {boolean}  [cached]  true when served from the in-session dedup cache.
+ * @property {FileDelivery[]} [fileDelivery]  file-blind bridges: one row per attached unit
+ * @property {FileDelivery[]} [fileNotes]  the undelivered rows of fileDelivery, when any
  * @property {boolean}  [workspaceMutated]  true when an advisory (read-only) run
  *   nonetheless changed the consulted workspace (git mutation detected); the result
  *   should be treated as tainted.

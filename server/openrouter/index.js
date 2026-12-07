@@ -437,11 +437,11 @@ const handlers = {
     const effectivePreset = pick(args.preset, delegate && delegate.preset, (or.defaults && or.defaults.preset) || or.preset);
     if (!delegate || (!delegate.model && !effectivePreset)) { if (respond) sendResponse(id, errorResult(id, { code: "model-not-allowed", message: "no alias/model resolved and no defaultModel set" }, name, startedAt)); return; }
 
-    let blocks = [], notes = [];
+    let blocks = [], fileDelivery = [];
     if (args.files) {
       try {
         const roots = Array.isArray(args.roots) && args.roots.length ? args.roots : [args.cwd || process.cwd()];
-        ({ blocks, notes } = inlineFiles(args.files, { roots }));
+        ({ blocks, fileDelivery } = inlineFiles(args.files, { roots }));
       } catch (e) { if (respond) sendResponse(id, errorResult(id, { code: "config", message: e.message }, name, startedAt)); return; }
     }
 
@@ -475,8 +475,9 @@ const handlers = {
         timeout: delegate.timeout,
       });
       if (respond) {
-        const text = notes.length ? `${out.text}\n\n[files] ${notes.join("; ")}` : out.text;
-        sendResponse(id, { content: [{ type: "text", text }], threadId });
+        // Skipped files ride as structured rows, not as text appended to the answer.
+        const fileNotes = fileDelivery.filter((r) => !r.delivered);
+        sendResponse(id, { content: [{ type: "text", text: out.text }], threadId, ...(fileNotes.length ? { fileNotes } : {}) });
       }
       logCall(id, name, "ok", Date.now() - startedAt);
     } catch (e) {

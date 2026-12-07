@@ -226,20 +226,28 @@ function logProviderResult(logger, tool, r) {
  * (capabilities.walksFilesystem === false) AND the caller attached no files of its
  * own. Otherwise return `req` unchanged. Shared by callProvider (peers) and the
  * arbiter blind pass so the gate is defined exactly once.
+ * `blindFiles` (consensus-step review files, read in memory) go to the same voices AHEAD of
+ * orientation, whether or not orientation is on, so a bridge cap drops orientation first.
+ * Every entry is tagged with its channel. When review files exist, every voice's prompt also
+ * lists their paths: walkers read them from disk, blind voices get the attached text.
  * @param {Provider} provider
  * @param {DelegationRequest} req
  * @param {(import("./types.js").FileRef[]|undefined)} orientationFiles
+ * @param {(import("./review-files.js").ReviewBlock[]|undefined)} [blindFiles]
  * @returns {DelegationRequest}
  */
-function withOrientation(provider, req, orientationFiles) {
-  if (
-    Array.isArray(orientationFiles) && orientationFiles.length &&
-    !(Array.isArray(req.files) && req.files.length) &&
-    provider.capabilities && provider.capabilities.walksFilesystem === false
-  ) {
-    return { ...req, files: orientationFiles };
-  }
-  return req;
+function withOrientation(provider, req, orientationFiles, blindFiles) {
+  const blind = !!(provider.capabilities && provider.capabilities.walksFilesystem === false);
+  const review = Array.isArray(blindFiles) ? blindFiles : [];
+  // Prepended so the prompt's closing verdict-format instruction stays last.
+  if (review.length) req = { ...req, prompt: `${loop.reviewFilesNote(review.map((b) => b.path), blind)}\n\n${req.prompt}` };
+  if (!blind || (Array.isArray(req.files) && req.files.length)) return req;
+  /** @type {import("./types.js").FileRef[]} */
+  const files = [
+    ...review.map((b) => ({ path: b.path, text: b.text, id: b.id, channel: /** @type {const} */ ("review") })),
+    ...(Array.isArray(orientationFiles) ? orientationFiles : []).map((f) => ({ ...f, channel: /** @type {const} */ ("orientation") })),
+  ];
+  return files.length ? { ...req, files } : req;
 }
 
 // More attachments than this are not stat'ed one by one: fileBytes is reported unknown.
@@ -250,19 +258,21 @@ const MAX_SIZED_FILES = 50;
  * size-vs-latency view. A file whose size cannot be known ({dir}, an upload id, a URL, a
  * failed stat, or past the cap) makes fileBytes null - never a partial sum. Never throws.
  * @param {DelegationRequest} req
- * @param {number} oriented  how many of req.files came from orientation auto-attach
- * @returns {{promptChars:(number|null), fileCount:number, orientationFiles:number, fileBytes:(number|null)}}
+ * @returns {{promptChars:(number|null), fileCount:number, orientationFiles:number, reviewFiles:number, fileBytes:(number|null)}}
  */
-function requestSize(req, oriented) {
+function requestSize(req) {
   const files = Array.isArray(req.files) ? req.files : [];
   /** @type {(number|null)} */
   let bytes = files.length > MAX_SIZED_FILES ? null : 0;
   for (const f of bytes === null ? [] : files) {
+    // A review block is sent from memory: its size is its text, not a stat.
+    if (typeof f.text === "string") { bytes = /** @type {number} */ (bytes) + Buffer.byteLength(f.text); continue; }
     const p = f && /** @type {any} */ (f).path;
     if (typeof p !== "string" || /** @type {any} */ (f).dir !== undefined) { bytes = null; break; }
     try { bytes = /** @type {number} */ (bytes) + fs.statSync(path.resolve(req.cwd || process.cwd(), p)).size; } catch { bytes = null; break; }
   }
-  return { promptChars: typeof req.prompt === "string" ? req.prompt.length : null, fileCount: files.length, orientationFiles: oriented, fileBytes: bytes };
+  const count = (/** @type {string} */ ch) => files.filter((f) => f && f.channel === ch).length;
+  return { promptChars: typeof req.prompt === "string" ? req.prompt.length : null, fileCount: files.length, orientationFiles: count("orientation"), reviewFiles: count("review"), fileBytes: bytes };
 }
 
 /**
@@ -299,9 +309,10 @@ function ceilingOf(attemptReq, deadlineOrigin, req) {
  * @param {(import("./types.js").FileRef[]|undefined)} [orientationFiles]  bundle auto-attached to file-blind providers
  * @param {number} [startedAt]  the tool call's entry time - the clock the host's cap (MCP_TOOL_TIMEOUT) runs on across sequential legs; defaults to this call's own
  * @param {Trace} [trace]  optional journal context; a retry gets its own callId, a cache hit still emits both events (with `ms` from the hit)
+ * @param {import("./review-files.js").ReviewBlock[]} [blindFiles]  consensus-step review files, attached in memory to file-blind providers
  * @returns {Promise<DelegationResult>}
  */
-async function callProvider(provider, req, logger, tool, cache, orientationFiles, startedAt, trace) {
+async function callProvider(provider, req, logger, tool, cache, orientationFiles, startedAt, trace, blindFiles) {
   const context = req.context ?? (tool === "consensus" || tool === "consensus-step" ? "consensus" : "ask");
   const resolved=provider.resolveSettings?.({...req,context}) || {};
   req = { ...req, ...Object.fromEntries(Object.entries(resolved).filter(([k,v])=>['model','reasoningEffort','temperature','maxTokens','timeoutMs'].includes(k)&&v!==undefined&&v!=='CLI inherited / unknown')), context,tool,
@@ -311,11 +322,11 @@ async function callProvider(provider, req, logger, tool, cache, orientationFiles
   if(req.deadlineAt===undefined&&typeof req.timeoutMs==='number'){req.deadlineAt=Date.now()+req.timeoutMs;deadlineOrigin="own";}
   // Auto-attach orientation to file-blind providers BEFORE the cache key is computed,
   // so the now-file-bearing request bypasses cache reuse of stale grounding bytes.
-  req = withOrientation(provider, req, orientationFiles);
-  const size = trace && trace.journal ? requestSize(req, Array.isArray(orientationFiles) && req.files === orientationFiles ? orientationFiles.length : 0) : {};
+  req = withOrientation(provider, req, orientationFiles, blindFiles);
+  const size = trace && trace.journal ? requestSize(req) : {};
   // File-bearing requests skip the cache: file CONTENT can change under the same
-  // path, and the key only fingerprints the reference, not the bytes.
-  const useCache = cache && !req.threadId && !(Array.isArray(req.files) && req.files.length);
+  // path, and the key only fingerprints the reference, not the bytes. Review files too.
+  const useCache = cache && !req.threadId && !(Array.isArray(req.files) && req.files.length) && !(Array.isArray(blindFiles) && blindFiles.length);
   if (useCache) {
     const hit = cache.get(provider.name, req);
     if (hit) {
@@ -439,7 +450,7 @@ function fanoutDeadline(providers,req,startedAt) {
  * MCP-notification sink - reports per-provider progress during the one call.
  * @param {Provider[]} providers
  * @param {DelegationRequest} req
- * @param {{logger?:Logger, tool?:string, cache?:import("./result-cache.js").ResultCache, orientationFiles?:import("./types.js").FileRef[], startedAt?:number, trace?:Trace}} [opts]
+ * @param {{logger?:Logger, tool?:string, cache?:import("./result-cache.js").ResultCache, orientationFiles?:import("./types.js").FileRef[], startedAt?:number, trace?:Trace, blindFiles?:import("./review-files.js").ReviewBlock[]}} [opts]
  * @returns {Promise<DelegationResult[]>}
  */
 async function askAll(providers, req, opts = {}) {
@@ -450,7 +461,7 @@ async function askAll(providers, req, opts = {}) {
   const origin=shared?{deadlineOrigin:fan.origin,sharedBy:fan.sharedBy,sharedLimitMs:fan.sharedLimitMs}:{};
   const settled = await Promise.allSettled(
     providers.map((/** @type {Provider} */ p) => callProvider(p, {...req,...origin,deadlineAt:shared?deadline:req.deadlineAt,timeoutMs:shared?Math.max(1,deadline-Date.now()):req.timeoutMs,
-      provenance:{...req.provenance,configuredTimeoutMs:p.resolveSettings?.(req)?.timeoutMs,limitingReason:shared?'longest-peer / outer budget':'per-provider'}}, logger, tool, opts.cache, opts.orientationFiles, opts.startedAt, opts.trace))
+      provenance:{...req.provenance,configuredTimeoutMs:p.resolveSettings?.(req)?.timeoutMs,limitingReason:shared?'longest-peer / outer budget':'per-provider'}}, logger, tool, opts.cache, opts.orientationFiles, opts.startedAt, opts.trace, opts.blindFiles))
   );
   return settled.map((s, i) =>
     s.status === "fulfilled"
@@ -471,11 +482,11 @@ async function askAll(providers, req, opts = {}) {
  * Single-provider call (advisory one-shot). Shared entrypoint for ask-* tools.
  * @param {Provider} provider
  * @param {DelegationRequest} req
- * @param {{logger?:Logger, tool?:string, cache?:import("./result-cache.js").ResultCache, orientationFiles?:import("./types.js").FileRef[], startedAt?:number, trace?:Trace}} [opts]
+ * @param {{logger?:Logger, tool?:string, cache?:import("./result-cache.js").ResultCache, orientationFiles?:import("./types.js").FileRef[], startedAt?:number, trace?:Trace, blindFiles?:import("./review-files.js").ReviewBlock[]}} [opts]
  * @returns {Promise<DelegationResult>}
  */
 async function askOne(provider, req, opts = {}) {
-  return callProvider(provider, req, opts.logger || NULL_LOGGER, opts.tool || "ask-one", opts.cache, opts.orientationFiles, opts.startedAt, opts.trace);
+  return callProvider(provider, req, opts.logger || NULL_LOGGER, opts.tool || "ask-one", opts.cache, opts.orientationFiles, opts.startedAt, opts.trace, opts.blindFiles);
 }
 
 // Per-opinion cap for the arbiter prompt. The arbiter inlines every peer opinion

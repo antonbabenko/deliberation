@@ -62,8 +62,21 @@ Fan-out and single-provider:
   `status: "unresolved"` with `stopReason` `all-providers-circuit-broken` (every peer
   dropped), `no-providers`, or `budget-exhausted` (`consensus.maxWallMs` spent) - report the reason and
   the `finalReport`, then stop; there is no session left to step.
+  When the review is about files, pass the artifact and its sources on `init` as
+  `files: [{ path }]` (up to 20, relative to `cwd`, which is then required). Every
+  `dispatch_peers` reads them fresh (256 KiB per file, 1 MiB in total, UTF-8 text only) and
+  attaches the same text to every file-blind voice (Grok, OpenRouter, Bedrock, Ollama,
+  LM Studio, Gemini on the API key); voices that read the repo get the path list. An
+  unreadable file returns `review-file-invalid` and nothing is sent. Each opinion carries
+  `sawFiles` (and `fileNotes` for files its bridge could not attach), and the reply lists
+  `fileBlind[]`: responding voices that did not see the files. An APPROVE from a voice with
+  `sawFiles: false` is not evidence that the files were read. Keep context that is not a
+  file, or a purely conceptual question, in the `init` `prompt`.
 - `ask-gpt` / `ask-gemini` / `ask-grok` / `ask-openrouter` - one question to one
-  provider for a single-shot second opinion.
+  provider for a single-shot second opinion. When an HTTP provider (Grok, OpenRouter and
+  the other model records) could not attach a `files` entry, the result lists it in
+  `fileNotes` (`{ id, path, channel, delivered: false, reason }`; a `{dir}` gives one row
+  per file, or one row when it matched nothing). The reply text never carries these notes.
 - `panel` - return the exact provider names `ask-all` would dispatch for the current
   config + expert (enabled, healthy built-ins + eligible OpenRouter aliases, fanout cap
   applied), WITHOUT calling them. `unavailable[]` names enabled built-ins, and model records
@@ -141,7 +154,8 @@ plus a best-effort PII pass). The metrics-only debug log never stores body text 
 - `session-get { sessionId }` - fetch a recorded run (opinions, verdict, annotations).
 - `session-revisit { sessionId }` - re-run the recorded question with the current
   providers/config and save a linked child record. A `consensus` record replays its
-  mode (the loop, or a synthesize pass).
+  mode (the loop, or a synthesize pass). A `consensus-step` record keeps its files under
+  review as `reviewFiles` metadata; a revisit does not attach them again.
 - `session-annotate { sessionId, note }` - append a note to a run's audit trail.
 
 There is no list tool: get the `sessionId` from the original run's result, or browse the store dir

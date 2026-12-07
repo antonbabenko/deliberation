@@ -102,3 +102,45 @@ test("F-head3: headBytes on a path outside roots is still refused", () => {
   assert.equal(blocks.length, 0);
   assert.match(notes[0], /not found under roots/);
 });
+
+test("F-rev1: a review block is sent from memory (its path is never read) and gets a delivery row", () => {
+  const dir = tmpDir();
+  const { blocks, fileDelivery } = inlineFiles([{ path: "docs/missing-on-disk.md", text: "REVIEW TEXT", id: "review:docs/missing-on-disk.md", channel: "review" }], { roots: [dir] });
+  assert.deepEqual(blocks, ["=== docs/missing-on-disk.md ===\nREVIEW TEXT"]);
+  assert.deepEqual(fileDelivery, [{ id: "review:docs/missing-on-disk.md", path: "docs/missing-on-disk.md", channel: "review", delivered: true }]);
+});
+
+test("F-rev2: a full aggregate drops orientation (sent after review) and keeps the review block", () => {
+  const dir = tmpDir();
+  fs.writeFileSync(path.join(dir, "AGENTS.md"), "o".repeat(600));
+  const { fileDelivery } = inlineFiles([
+    { path: "a.md", text: "r".repeat(600), id: "review:a.md", channel: "review" },
+    { path: path.join(dir, "AGENTS.md"), headBytes: 600, mode: "inline", channel: "orientation" },
+  ], { roots: [dir], totalCap: 1000 });
+  assert.equal(fileDelivery[0].delivered, true);
+  assert.equal(fileDelivery[1].delivered, false);
+  assert.equal(fileDelivery[1].channel, "orientation");
+  assert.match(fileDelivery[1].reason, /aggregate/);
+});
+
+test("F-rev3: a bridge per-file cap lower than the block reports the review block undelivered", () => {
+  const { blocks, fileDelivery } = inlineFiles([{ path: "a.md", text: "x".repeat(50), id: "review:a.md", channel: "review" }], { roots: [tmpDir()], perFileCap: 10 });
+  assert.equal(blocks.length, 0);
+  assert.equal(fileDelivery[0].delivered, false);
+  assert.match(fileDelivery[0].reason, /per-file cap/);
+});
+
+test("F-rev4: a caller {dir} gives one row per expanded child, and a row when it matched nothing", () => {
+  const dir = tmpDir();
+  fs.mkdirSync(path.join(dir, "d"));
+  fs.mkdirSync(path.join(dir, "empty"));
+  fs.writeFileSync(path.join(dir, "d", "a.txt"), "A");
+  fs.writeFileSync(path.join(dir, "d", "b.bin"), Buffer.from([0, 1, 2]));
+  const { fileDelivery } = inlineFiles([{ dir: "d" }, { dir: "empty" }], { roots: [dir] });
+  const by = Object.fromEntries(fileDelivery.map((r) => [r.path, r]));
+  assert.equal(by[path.join("d", "a.txt")].delivered, true);
+  assert.equal(by[path.join("d", "b.bin")].delivered, false);
+  assert.equal(by.empty.delivered, false);
+  assert.match(by.empty.reason, /matched no files/);
+  assert.ok(fileDelivery.every((r) => r.channel === "caller"));
+});

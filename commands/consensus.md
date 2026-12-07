@@ -45,9 +45,9 @@ the next action:
 
 | Action | You supply | Engine returns | Next |
 |--------|-----------|----------------|------|
-| `init` | `prompt` (the plan), `expert`, `cwd` | `sessionId`, `status: await_blind`, `round`, `blindPrompt` | write blind, `record_blind` |
+| `init` | `prompt` (the plan), `expert`, `cwd`, optional `files` (`[{path}]`, up to 20, relative to `cwd`; `cwd` is required with them) | `sessionId`, `status: await_blind`, `round`, `blindPrompt` | write blind, `record_blind` |
 | `record_blind` | `sessionId`, `blindVerdict` (your verdict text) | `status: await_peers` | `dispatch_peers` |
-| `dispatch_peers` | `sessionId` | `status: await_adjudication`, `opinions[]` (per-voice `{source, isError, message?, verdict, criticalIssues}`), optional `droppedProviders[]`, optional `unavailableProviders[]` (`{name, reason}`: skipped before dispatch - no CLI / no credential); or a terminal `status: unresolved` + `stopReason` | adjudicate, `submit_adjudication` |
+| `dispatch_peers` | `sessionId` | `status: await_adjudication`, `opinions[]` (per-voice `{source, isError, message?, verdict, criticalIssues, sawFiles, fileNotes?}`), `fileBlind[]` (responding voices that did not see the files under review), optional `droppedProviders[]`, optional `unavailableProviders[]` (`{name, reason}`: skipped before dispatch - no CLI / no credential); or a terminal `status: unresolved` + `stopReason` | adjudicate, `submit_adjudication` |
 | `submit_adjudication` | `sessionId`, `verdict`, `decisions[]` | `converged: true` + `finalReport` + `confidence`, OR `status: await_revision` | done, OR revise |
 | `submit_revision` | `sessionId`, `revisedPlan`, `diffSummary` | `status: await_blind` (next round), OR `status: unresolved` + `finalReport` (hit the cap) | next round, OR done |
 
@@ -74,9 +74,10 @@ label. Do NOT re-implement any of that here.
    the server silently runs WITHOUT a persona (generic review), so use a key from the list
    above. Also adopt the chosen expert's lens yourself when writing your blind verdict and
    adjudicating (the engine's host prompts are generic; you supply the expert framing).
-2. **Set cwd**: use `process.cwd()` as the MCP `cwd` on `init` AND on `dispatch_peers`
-   (that is where peers actually run; the server reads `cwd` from the `dispatch_peers`
-   call, not from `init`). The other actions do not need it.
+2. **Set cwd**: use `process.cwd()` as the MCP `cwd` on `init` AND on `dispatch_peers`.
+   On `init` it is the root the `files` resolve against; on `dispatch_peers` it is where
+   peers run, and with `files` it must be the same directory as on `init`. The other
+   actions do not need it.
 3. **Log GPT in first.** Call `mcp__deliberation__panel({ for: "consensus", expert: "[expert]", cwd: "[cwd]" })`
    and read only its `needsLogin`. If it contains `codex`, GPT has no ChatGPT login on this
    machine yet. Log it in now, before `init`, so GPT votes from round 1 (a codex voice that
@@ -111,8 +112,10 @@ label. Do NOT re-implement any of that here.
 
 Call `consensus-step` with `action: "init"`:
 ```
-mcp__deliberation__consensus-step({ action: "init", prompt: "$ARGUMENTS", expert: "[expert]", cwd: "[cwd]" })
+mcp__deliberation__consensus-step({ action: "init", prompt: "$ARGUMENTS", expert: "[expert]", cwd: "[cwd]", files: [{ path: "docs/plan.md" }, { path: "src/server.js" }] })
 ```
+`files` is optional: pass the artifact under review and its sources (see "Files under
+review" below); leave it out for a purely conceptual question.
 It returns `sessionId`, `status: "await_blind"`, `round: 1`, and `blindPrompt`. Carry the
 `sessionId` through every later call. If it returns an `error` (e.g. `session-expired` on
 a later call), report it and stop - the in-memory state was lost; re-run from `init`.
@@ -208,6 +211,12 @@ in-memory `LoopState` for that `sessionId` may be gone, so recover by re-running
      ```
      Round time: 52s (slowest: gemini 52s)
      ```
+   - Then, when `fileBlind[]` is non-empty, print it on one line. With `files`, these
+     voices did not get every file under review (each opinion's `fileNotes` says why);
+     without `files`, they are the file-blind voices, which saw only the plan text:
+     ```
+     Did not see the files: grok, or:glm
+     ```
    - The reply may also carry `droppedProviders[]`: voices the circuit breaker removed
      after 2 consecutive failed rounds, so they are no longer dispatched (and no longer
      billed). Print them ONCE, on the round they first appear, and never list them among
@@ -221,14 +230,15 @@ in-memory `LoopState` for that `sessionId` may be gone, so recover by re-running
      spent). Report the reason and the `finalReport`, then STOP - there is no session
      left to step.
 
-   **Repo-wide context (file-blind voices):** Grok and OpenRouter delegates see only what
-   the plan text names - they do not walk the filesystem. For a plan that asks reviewers
-   to verify against the repo (cross-file invariants, "audit this codebase",
-   architectural claims), embed the orientation context in the INITIAL plan text (the
-   `init` `prompt`): name 2-6 high-signal files (project `CLAUDE.md` / `AGENTS.md`,
-   entrypoints, the modules the plan touches) and summarize their load-bearing parts, so
-   the comparison is fair. Refresh it in a `submit_revision` `revisedPlan` only if the
-   plan's touch-set changes. Purely conceptual loops need no such context.
+   **Files under review (file-blind voices):** Grok and the OpenRouter, Bedrock, Ollama and
+   LM Studio delegates do not walk the filesystem; Codex and Gemini do. When the review is
+   about files (a document, a diff, the modules a plan touches), pass the artifact and its
+   sources as `init` `files`. Every `dispatch_peers` reads them fresh and attaches the same
+   text to every file-blind voice; Codex and Gemini get the path list and read the files
+   from disk. A file that cannot be read (missing, outside `cwd`, not UTF-8 text, over
+   256 KiB, or over 1 MiB in total) fails that dispatch with `review-file-invalid` before
+   any voice is called: report it and stop. For a purely conceptual loop, or context that
+   is not a file, keep summarizing it in the `init` `prompt`.
 
    **Time-sensitive facts:** voices get today's UTC date and a no-denial rule from the
    server, but cannot retrieve anything. When the plan turns on latest or current
@@ -236,11 +246,10 @@ in-memory `LoopState` for that `sessionId` may be gone, so recover by re-running
    own tools first and put the facts, with as-of date and source, in the `init` `prompt`.
 
    **Server auto-attach (if configured):** when `orientation.enabled` is `true` in
-   `config.json`, the server auto-attaches the orientation bundle to file-blind voices
-   that carry no files of their own on `dispatch_peers` AND on the arbiter blind pass.
-   Adjudication and revision passes are NOT oriented (they reason over opinion text).
-   When `orientation.enabled` is `false`, the manual embedding above is
-   the only way to give file-blind voices repo context.
+   `config.json`, the server also attaches the orientation bundle to file-blind voices on
+   `dispatch_peers`, after the files under review (when a voice's size limit is reached,
+   orientation is dropped first). When `orientation.enabled` is `false`, `files` and the
+   `init` `prompt` are the only ways to give file-blind voices repo context.
 
 5. **Adjudicate (the arbiter role).** Build the issue pool from every RESPONDING voice's
    `criticalIssues` PLUS any critical issue from your own blind verdict. For EACH issue
@@ -252,6 +261,9 @@ in-memory `LoopState` for that `sessionId` may be gone, so recover by re-running
 
    **No silent dismissal**: the engine THROWS if any `dismiss`/`defer` decision lacks a
    `reason`, surfacing as a structured error - so always include one.
+   **File-blind approvals**: when `files` were passed, an APPROVE from a voice with
+   `sawFiles: false` is not evidence that those files were read. Weigh it as a review of
+   the plan text only.
    **Repeated-issue default**: if two or more sources raise substantially the same issue,
    `accept` it unless you have a concrete factual reason to dismiss ("out of scope" alone
    is not enough).
