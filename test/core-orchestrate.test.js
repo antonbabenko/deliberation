@@ -953,3 +953,26 @@ test("RVF11: an orientation symlink aliasing a review file is dropped", async ()
   await askAll([blind.provider], { prompt: "p", cwd: root }, { orientationFiles: [{ path: "README.md" }], blindFiles: review });
   assert.deepEqual(blind.reqs[0].files.map((/** @type {any} */ f) => f.channel), ["review"]);
 });
+
+test("RVF12: with a 5000-char path and multiline reasons, the peer verdict and the label survive the cap", async () => {
+  const notes = Array.from({ length: 5 }, (_, i) => ({ id: `f${i}`, path: `${"p".repeat(5000)}${i}.md`, channel: "caller", delivered: false, reason: "a\nb\r\nc".repeat(30) }));
+  const long = "x".repeat(6000) + "\nVERDICT: REQUEST_CHANGES";
+  const syn = buildArbiterPrompt("q", /** @type {any} */ ([{ provider: "p", text: long, fileNotes: notes, isError: false }]));
+  const block = syn.slice(syn.indexOf("### Opinion 1"), syn.indexOf("## Your verdict"));
+  assert.match(block, /VERDICT: REQUEST_CHANGES\n\(Files not delivered to this voice: /);
+  assert.ok(block.length <= 3000 + 40, String(block.length));
+  const adj = buildAdjudicationPrompt({ currentPlan: "plan" }, /** @type {any} */ ([{ source: "p", isError: false, verdict: "REJECT", criticalIssues: [{ category: "scope", description: "y".repeat(5000) }], fileNotes: notes }]));
+  assert.match(adj, /Peer p: REJECT/);
+  assert.match(adj, /\(Files not delivered to this voice: p+\.\.\.p+0\.md \(a b c/);
+});
+
+test("RVF13: the overlap filter matches a differently-cased spelling of a review file (case-insensitive FS)", async () => {
+  const fsx = require("node:fs"), os = require("node:os"), pathx = require("node:path");
+  const root = fsx.realpathSync(fsx.mkdtempSync(pathx.join(os.tmpdir(), "rvf13-")));
+  fsx.writeFileSync(pathx.join(root, "README.md"), "R");
+  const caseInsensitive = fsx.existsSync(pathx.join(root, "readme.md"));
+  const blind = fullRecorder("blind", false);
+  const review = [{ id: "review:readme.md", path: "readme.md", real: pathx.join(root, "readme.md"), text: "R", bytes: 1 }];
+  await askAll([blind.provider], { prompt: "p", cwd: root }, { orientationFiles: [{ path: pathx.join(root, "README.md") }], blindFiles: review });
+  assert.deepEqual(blind.reqs[0].files.map((/** @type {any} */ f) => f.channel), caseInsensitive ? ["review"] : ["review", "orientation"]);
+});

@@ -1386,7 +1386,7 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
         if (hasReview) {
           if (typeof args.cwd === "string") {
             let real = "";
-            try { real = require("node:fs").realpathSync(args.cwd); } catch { /* mismatch below */ }
+            try { real = require("node:fs").realpathSync.native(args.cwd); } catch { /* mismatch below */ }
             if (real !== cur.reviewRoot) return { error: "cwd-mismatch", note: "dispatch_peers cwd must be the init cwd when review files were given; omit it to use that root" };
           }
           const snap = reviewFiles.snapshotReviewFiles(cur.reviewRoot, cur.reviewFiles);

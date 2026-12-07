@@ -112,6 +112,7 @@ function readReviewFile(root, rel, budget) {
 
 const SUMMARY_MAX_PATHS = 5;
 const SUMMARY_MAX_REASON = 80;
+const SUMMARY_MAX_PATH = 120;
 
 /**
  * A bounded one-line list of undelivered attachments: at most 5 entries, each reason cut
@@ -122,8 +123,11 @@ const SUMMARY_MAX_REASON = 80;
  */
 function undeliveredSummary(notes) {
   if (!Array.isArray(notes) || !notes.length) return "";
-  const cut = (/** @type {unknown} */ r) => { const t = String(r == null ? "" : r); return t.length > SUMMARY_MAX_REASON ? `${t.slice(0, SUMMARY_MAX_REASON)}...` : t; };
-  const shown = notes.slice(0, SUMMARY_MAX_PATHS).map((n) => `${n && n.path}${n && n.reason ? ` (${cut(n.reason)})` : ""}`);
+  const flat = (/** @type {unknown} */ v) => String(v == null ? "" : v).replace(/[\r\n]+/g, " ");
+  const cut = (/** @type {unknown} */ r) => { const t = flat(r); return t.length > SUMMARY_MAX_REASON ? `${t.slice(0, SUMMARY_MAX_REASON)}...` : t; };
+  // Paths keep both ends (the directory and the file name); the middle becomes "...".
+  const cutPath = (/** @type {unknown} */ p) => { const t = flat(p); const h = Math.floor((SUMMARY_MAX_PATH - 3) / 2); return t.length > SUMMARY_MAX_PATH ? `${t.slice(0, h)}...${t.slice(-h)}` : t; };
+  const shown = notes.slice(0, SUMMARY_MAX_PATHS).map((n) => `${cutPath(n && n.path)}${n && n.reason ? ` (${cut(n.reason)})` : ""}`);
   const more = notes.length - shown.length;
   return shown.join(", ") + (more > 0 ? `, and ${more} more` : "");
 }
@@ -177,17 +181,19 @@ function snapshotReviewFiles(root, paths) {
  */
 function initReviewFiles(cwd, paths) {
   let root;
-  try { root = fs.realpathSync(cwd); } catch { return { error: "review-file-invalid", path: cwd, reason: "cwd not found" }; }
-  // Relative to the host's spelling of cwd (it may be a symlink, e.g. /tmp -> /private/tmp),
-  // then resolved under the real root. Paths that normalize alike are kept once (first wins).
-  // An absolute path may be spelled through either the real root or cwd: take the real-root
-  // reading when it stays inside, else the cwd one.
-  const base = path.resolve(cwd);
-  const relOf = (/** @type {string} */ p) => {
-    if (path.isAbsolute(p)) { const r = path.relative(root, p); if (r && !path.isAbsolute(r) && r.split(path.sep)[0] !== "..") return r; }
-    return path.relative(base, path.resolve(base, p)) || p;
-  };
-  const rels = [...new Set(paths.map(relOf))];
+  try { root = fs.realpathSync.native(cwd); } catch { return { error: "review-file-invalid", path: cwd, reason: "cwd not found" }; }
+  // Each path is realpath'd as the OS reads it (realpath(3): `..` after a symlink and the
+  // on-disk case are honoured; path.resolve would normalize lexically and could name another
+  // file), and stored as its path relative to the real root. Duplicates are kept once.
+  /** @type {string[]} */ const rels = [];
+  for (const p of paths) {
+    let real;
+    try { real = fs.realpathSync.native(path.isAbsolute(p) ? p : `${cwd}${path.sep}${p}`); }
+    catch (e) { return { error: "review-file-invalid", path: p, reason: `not found (${/** @type {any} */ (e).code || "error"})` }; }
+    if (!inside(root, real)) return { error: "review-file-invalid", path: p, reason: "outside the review root" };
+    const rel = path.relative(root, real);
+    if (!rels.includes(rel)) rels.push(rel);
+  }
   const snap = snapshotReviewFiles(root, rels);
   if ("error" in snap) return snap;
   return { root, paths: rels };

@@ -156,3 +156,26 @@ test("RF12: with a symlinked cwd, an absolute path is accepted through either th
   const ok = asAny(rf.initReviewFiles(link, [path.join(link, "a.md"), path.join(root, "b.md"), path.join(root, "a.md")]));
   assert.deepEqual(ok.paths, ["a.md", "b.md"]);
 });
+
+test("RF13: a path is read as the OS reads it: '..' after a symlink names the file it really names", () => {
+  const top = tmp();
+  const root = path.join(top, "real");
+  fs.mkdirSync(path.join(root, "deep", "dir"), { recursive: true });
+  fs.writeFileSync(path.join(root, "a.md"), "TOP");
+  fs.writeFileSync(path.join(root, "deep", "a.md"), "DEEP");
+  fs.symlinkSync(path.join(root, "deep", "dir"), path.join(root, "sub"));
+  const link = path.join(top, "link");
+  fs.symlinkSync(root, link);
+  for (const p of [path.join(link, "sub") + "/../a.md", "sub/../a.md"]) {
+    const ok = asAny(rf.initReviewFiles(link, [p]));
+    assert.deepEqual(ok.paths, [path.join("deep", "a.md")], p);
+    assert.equal(asAny(rf.snapshotReviewFiles(ok.root, ok.paths)).files[0].text, "DEEP");
+  }
+});
+
+test("RF14: undeliveredSummary bounds path length and flattens newlines", () => {
+  const out = rf.undeliveredSummary([{ path: `${"d/".repeat(2500)}x.md`, reason: "line one\nline two\r\nthree" }]);
+  assert.ok(!/[\r\n]/.test(out));
+  assert.ok(out.length < 220, String(out.length));
+  assert.match(out, /^d\/d\/.*\.\.\..*x\.md \(line one line two three\)$/);
+});

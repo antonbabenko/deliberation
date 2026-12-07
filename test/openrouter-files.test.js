@@ -144,3 +144,10 @@ test("F-rev4: a caller {dir} gives one row per expanded child, and a row when it
   assert.match(by.empty.reason, /matched no files/);
   assert.ok(fileDelivery.every((r) => r.channel === "caller"));
 });
+
+test("F-rev5: a pre-read review block is not re-sniffed: UTF-8 text full of ANSI escapes is delivered as is", () => {
+  const text = "\u001b[31mred\u001b[0m \u001b[1mbold\u001b[0m\n".repeat(200);
+  const { blocks, fileDelivery } = inlineFiles([{ path: "log.txt", text, id: "review:log.txt", channel: "review" }], { roots: [tmpDir()] });
+  assert.equal(fileDelivery[0].delivered, true);
+  assert.equal(blocks[0], `=== log.txt ===\n${text}`);
+});

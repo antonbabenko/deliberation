@@ -230,12 +230,13 @@ in-memory `LoopState` for that `sessionId` may be gone, so recover by re-running
      spent). Report the reason and the `finalReport`, then STOP - there is no session
      left to step.
 
-   **Files under review (file-blind voices):** Grok and the OpenRouter, Bedrock, Ollama and
-   LM Studio delegates do not walk the filesystem; Codex and Gemini do. When the review is
+   **Files under review (file-blind voices):** Grok, Gemini on an API key, and the
+   OpenRouter, Bedrock, Ollama and LM Studio delegates do not walk the filesystem; Codex and
+   Gemini on `agy` do. When the review is
    about files (a document, a diff, the modules a plan touches), pass the artifact and its
    sources as `init` `files`. Every `dispatch_peers` reads them fresh and attaches the same
-   text to every file-blind voice; Codex and Gemini get the path list and read the files
-   from disk. A file that cannot be read (missing, outside `cwd`, not UTF-8 text, over
+   text to every file-blind voice; Codex and `agy`-backed Gemini get the path list and read
+   the files from disk. A file that cannot be read (missing, outside `cwd`, not UTF-8 text, over
    256 KiB, or over 1 MiB in total) fails that dispatch with `review-file-invalid` before
    any voice is called: report it and stop. For a purely conceptual loop, or context that
    is not a file, keep summarizing it in the `init` `prompt`.

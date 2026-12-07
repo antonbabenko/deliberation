@@ -1408,7 +1408,9 @@ Per-file cap: `OPENROUTER_INLINE_MAX_BYTES` (default 262144 = 256 KB).
 Aggregate cap: `OPENROUTER_INLINE_MAX_TOTAL_BYTES` (default 1048576 = 1 MB).
 A file over either cap, a binary file, or a path not found under the roots is skipped and
 reported in the result's `fileNotes` (see [Files under review](#files-under-review-consensus-step)
-for the row shape); it is never appended to the reply text.
+for the row shape). It never reaches the text a consensus voice's verdict is parsed from; the
+standalone `openrouter` tool adds one bounded trailing line, `[attachments not delivered: ...]`,
+to its content text.
 
 A `{path}` entry with `headBytes` (positive integer) is read head-only and truncated
 instead of skipped: content plus the `[truncated: first N of M bytes]` marker stays
@@ -1864,8 +1866,10 @@ control characters (`dir`,
 `include`/`exclude`/`excludeReset`, `headBytes`, `mode`, `file_id`, `file_url` are
 rejected: `invalid-files`). `cwd` is required with them (`cwd-required`); `files` on any
 other action returns `files-init-only`. The review root is `realpath(cwd)`. Each path is
-made relative to the review root (an absolute path spelled through either the real root or
-a symlinked `cwd`, such as `/tmp` on macOS, is accepted) and stored that way; paths that normalize to
+realpath'd the way the OS reads it (`realpath(3)`: a `..` after a symlink and the on-disk
+case are honoured, never a lexical normalization), must land inside the review root, and is
+stored relative to it (so an absolute path spelled through the real root or through a
+symlinked `cwd`, such as `/tmp` on macOS, is accepted); paths that normalize to
 the same relative path are kept once. Each path is resolved with `path.resolve(root, p)` (never the server
 process directory), realpath'd, and must stay inside the root (`path.relative` is not empty,
 not absolute, and does not start with a `..` segment). `dispatch_peers` `cwd`, when given,
@@ -1908,8 +1912,9 @@ fileDelivery: [{ id, path, channel: "review"|"orientation"|"caller", delivered, 
 A caller `{dir}` (on the other tools) gives one row per expanded file plus one row when it
 matched nothing. The undelivered rows are returned as `fileNotes` on the provider result
 (so in the `ask-one`, `ask-all`, `ask-<provider>` and expert envelopes, and on the
-standalone OpenRouter and Grok tools); they are no longer appended to the reply text, where
-the review parser read them as issues. A bridge whose own limit is lower, or whose aggregate
+standalone OpenRouter and Grok tools). They never reach the text a consensus voice's verdict
+is parsed from, where the review parser used to read them as issues; the standalone tools add
+one bounded trailing line to their content text (below). A bridge whose own limit is lower, or whose aggregate
 is full, reports the block undelivered.
 
 **Flags (no effect on quorum or convergence).** Each `dispatch_peers` opinion carries
@@ -1929,7 +1934,8 @@ non-errored voices with `sawFiles: false`.
 `session-revisit` never attaches them again.
 
 **Threat notes.** The bytes of every file under review go to each file-blind voice's
-endpoint: OpenRouter, xAI, Bedrock, and the `apiBase` of Ollama and LM Studio, which may be a
+endpoint: OpenRouter, xAI, Bedrock, the Gemini API (Gemini on an API key), and the `apiBase`
+of Ollama and LM Studio, which may be a
 remote host. Pass only files you would send there. Node 18 has no `openat` or `O_BENEATH`,
 so a swap of an intermediate directory between the realpath and the open is caught by the
 post-open checks only where `/proc/self/fd` exists (Linux); on other platforms that race

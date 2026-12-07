@@ -250,13 +250,15 @@ function withOrientation(provider, req, orientationFiles, blindFiles) {
   if (walker && Array.isArray(blindFiles) && blindFiles.length) req = { ...req, prompt: `${loop.reviewFilesNote(blindFiles.map((b) => b.path), false)}\n\n${req.prompt}` };
   else if (review.length) req = { ...req, prompt: `${loop.reviewFilesNote(review.map((b) => b.path), true)}\n\n${req.prompt}` };
   if (callerFiles) return req;
-  const reviewReals = new Set(review.map((b) => b.real));
-  const realOf = (/** @type {string|undefined} */ p) => { try { return p ? fs.realpathSync(path.resolve(req.cwd || process.cwd(), p)) : ""; } catch { return ""; } };
+  // realpath(3) on both sides: it canonicalizes case (macOS, Windows) and every symlink, so any
+  // spelling of the same file compares equal.
+  const realOf = (/** @type {string|undefined} */ p) => { try { return p ? fs.realpathSync.native(path.isAbsolute(p) ? p : `${req.cwd || process.cwd()}${path.sep}${p}`) : ""; } catch { return ""; } };
+  const reviewReals = new Set(review.map((b) => realOf(b.real)));
   /** @type {import("./types.js").FileRef[]} */
   const files = [
     ...review.map((b) => ({ path: b.path, text: b.text, id: b.id, channel: /** @type {const} */ ("review") })),
     ...(blind && Array.isArray(orientationFiles) ? orientationFiles : [])
-      .filter((f) => !reviewReals.size || !reviewReals.has(realOf(f && f.path)))
+      .filter((f) => { const r = reviewReals.size ? realOf(f && f.path) : ""; return !(r && reviewReals.has(r)); })
       .map((f) => ({ ...f, channel: /** @type {const} */ ("orientation") })),
   ];
   return files.length ? { ...req, files } : req;
@@ -513,12 +515,15 @@ const PEER_OPINION_CUT_MARKER = "\n...[cut]...\n";
 /**
  * Cap a peer opinion's text for inlining: first 1800 chars, a marker, the last 1200.
  * @param {string} text
+ * @param {string} [suffix]  appended after the cut, inside the same cap (the undelivered-files
+ *   line), so it can never push the opinion's closing verdict out of the kept tail
  * @returns {string}
  */
-function capPeerOpinion(text) {
-  if (typeof text !== "string" || text.length <= MAX_PEER_OPINION_CHARS) return text;
-  const tail = MAX_PEER_OPINION_CHARS - PEER_OPINION_HEAD_CHARS;
-  return text.slice(0, PEER_OPINION_HEAD_CHARS) + PEER_OPINION_CUT_MARKER + text.slice(-tail);
+function capPeerOpinion(text, suffix = "") {
+  const max = MAX_PEER_OPINION_CHARS - suffix.length;
+  if (typeof text !== "string" || text.length <= max) return typeof text === "string" ? text + suffix : text;
+  const head = Math.min(PEER_OPINION_HEAD_CHARS, Math.floor(max * 0.6));
+  return text.slice(0, head) + PEER_OPINION_CUT_MARKER + text.slice(-(max - head)) + suffix;
 }
 
 /**
@@ -543,7 +548,7 @@ function buildArbiterPrompt(question, opinions) {
   // judges substance, not source reputation. The opinions array returned to the
   // caller keeps provider names; only this prompt is anonymized. Each opinion is
   // capped (MAX_PEER_OPINION_CHARS) so the combined prompt stays bounded.
-  const blocks = opinions.map((o, i) => `### Opinion ${i + 1}\n${capPeerOpinion(o.text + undeliveredLine(o.fileNotes))}`).join("\n\n");
+  const blocks = opinions.map((o, i) => `### Opinion ${i + 1}\n${capPeerOpinion(o.text, undeliveredLine(o.fileNotes))}`).join("\n\n");
   return [
     "You are the arbiter. Below are independent expert opinions on the same question.",
     "Cross-review them: note where they agree, where they disagree, and which view is best supported.",
@@ -635,7 +640,7 @@ function buildAdjudicationPrompt(state, results) {
     const issues = (r.criticalIssues || []).map((/** @type {any} */ i) => `  - [${i.category}] ${i.description}`).join("\n");
     // Cap each peer block (same bound as buildArbiterPrompt): a peer with many
     // long issue descriptions must not blow the arbiter's per-round context.
-    return capPeerOpinion(`Peer ${r.source}: ${r.verdict || "UNKNOWN"}${issues ? "\n" + issues : ""}${undeliveredLine(/** @type {any} */ (r).fileNotes)}`);
+    return capPeerOpinion(`Peer ${r.source}: ${r.verdict || "UNKNOWN"}${issues ? "\n" + issues : ""}`, undeliveredLine(/** @type {any} */ (r).fileNotes));
   }).join("\n");
   return [
     "ADJUDICATE the peer reviews below and give ONE overall verdict.",

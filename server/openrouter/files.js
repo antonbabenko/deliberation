@@ -63,8 +63,10 @@ function inlineFiles(files, opts = {}) {
     fileDelivery.push({ id: entry.id || p, path: p, channel: entry.channel || "caller", delivered, ...(reason ? { reason } : {}) });
   }
 
-  function addBuf(entry, p, label, buf) {
-    if (!isProbablyText(buf)) { row(entry, p, false, "skipped (binary)"); return; }
+  // `preread`: a review block the server already checked (UTF-8, no NUL); the byte-ratio sniff
+  // would reject legitimate text such as ANSI-escaped logs, and Grok sends it unchanged.
+  function addBuf(entry, p, label, buf, preread) {
+    if (!preread && !isProbablyText(buf)) { row(entry, p, false, "skipped (binary)"); return; }
     if (total + buf.length > totalCap) { row(entry, p, false, `omitted (aggregate inline budget ${totalCap} bytes exceeded)`); return; }
     total += buf.length;
     blocks.push(`=== ${label} ===\n${buf.toString("utf8")}`);
@@ -97,7 +99,7 @@ function inlineFiles(files, opts = {}) {
     if (entry.path && typeof entry.text === "string") {
       const buf = Buffer.from(entry.text, "utf8");
       if (buf.length > perFileCap) { row(entry, entry.path, false, `skipped (${buf.length} bytes > per-file cap ${perFileCap})`); continue; }
-      addBuf(entry, entry.path, entry.path, buf);
+      addBuf(entry, entry.path, entry.path, buf, true);
     } else if (entry.path) {
       const abs = resolveUnderRoots(entry.path, roots);
       if (!abs) { row(entry, entry.path, false, "skipped (not found under roots)"); continue; }

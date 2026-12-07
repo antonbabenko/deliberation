@@ -78,7 +78,9 @@ Fan-out and single-provider:
   provider for a single-shot second opinion. When an HTTP provider (Grok, OpenRouter and
   the other model records) could not attach a `files` entry, the result lists it in
   `fileNotes` (`{ id, path, channel, delivered: false, reason }`; a `{dir}` gives one row
-  per file, or one row when it matched nothing). The reply text never carries these notes.
+  per file, or one row when it matched nothing). These notes never reach the text a consensus
+  voice's verdict is parsed from; the standalone OpenRouter and Grok tools add one bounded
+  trailing line, `[attachments not delivered: ...]`, to their content text.
 - `panel` - return the exact provider names `ask-all` would dispatch for the current
   config + expert (enabled, healthy built-ins + eligible OpenRouter aliases, fanout cap
   applied), WITHOUT calling them. `unavailable[]` names enabled built-ins, and model records
