@@ -143,7 +143,9 @@ to get a merge through.
 
 How to run it. Run `npm run check` first, so the panel reviews green code. Then run a
 consensus code review (expert `code-reviewer`) of `git diff master...HEAD` plus the goal,
-asking for correctness, regressions, missing tests and doc drift. Your host needs this
+asking for correctness, regressions, missing tests and doc drift. Write the diff to
+`.review/pr.diff` (gitignored) and pass it with the changed files as `init` `files`; not
+under `.git/`, which Gemini cannot read (see `commands/consensus.md`). Your host needs this
 checkout's MCP server (`node server/mcp/index.js`) and at least one working provider (a
 logged-in `codex` or `agy` CLI, or `XAI_API_KEY` / `OPENROUTER_API_KEY`):
 

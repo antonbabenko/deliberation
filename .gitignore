@@ -25,6 +25,9 @@ cache/
 .claude/skills/refactor-safely
 .claude/skills/review-changes
 
+# Review diffs staged for /consensus (Gemini cannot read .git/; see AGENTS.md)
+.review/
+
 # Website (site/): Astro build output and the images copied in at build time
 site/node_modules/
 site/dist/

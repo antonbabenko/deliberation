@@ -240,6 +240,12 @@ in-memory `LoopState` for that `sessionId` may be gone, so recover by re-running
    any voice is called: report it and stop. For a purely conceptual loop, or context that
    is not a file, keep summarizing it in the `init` `prompt`.
 
+   **Reviewing a diff:** write it to a file inside the repo first, for example
+   `git diff master...HEAD > .review/pr.diff` (`.review/` is gitignored), and pass that
+   path. Never stage it under `.git/`: Gemini (agy) treats `.git/` as outside the
+   workspace and denies the read in print mode (`errorKind: "permission"`), and an
+   advisory Gemini run has no shell, so it cannot run `git diff` itself.
+
    **Time-sensitive facts:** voices get today's UTC date and a no-denial rule from the
    server, but cannot retrieve anything. When the plan turns on latest or current
    versions, pricing, a roadmap, or whether a model or tool exists, verify it with your
