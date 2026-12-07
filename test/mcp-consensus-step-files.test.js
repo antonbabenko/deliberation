@@ -385,3 +385,23 @@ test("CSF19: the host blindPrompt lists the root and paths with a read instructi
   assert.match(plain.blindPrompt, /^Round 1 of /);
   assert.doesNotMatch(plain.blindPrompt, /Files under review/);
 });
+
+test("CSF20: the reply echoes reviewFiles and lists every workspace-mutating voice, errored ones too", async () => {
+  const root = repo();
+  const broken = { name: "gemini", capabilities: { walksFilesystem: true }, async health() { return { ok: true }; },
+    async ask() { return { provider: "gemini", model: "m", isError: true, errorKind: "timeout", retryable: false, message: "slow", ms: 1, workspaceMutated: true }; } };
+  const srv = buildServer({ providers: [fake("codex", { walks: true }).provider, /** @type {any} */ (broken)], getConfig: () => baseConfig({ consensus: { quorumFloor: 1 } }) });
+  const sid = await ready(srv, { cwd: root, files: FILES });
+  const dp = await step(srv, { action: "dispatch_peers", sessionId: sid });
+  assert.deepEqual(dp.reviewFiles, [path.join("docs", "plan.md"), "notes.txt"]);
+  assert.deepEqual(dp.workspaceMutated, ["gemini"]);
+  const g = dp.opinions.find((/** @type {any} */ o) => o.source === "gemini");
+  assert.equal(g.isError, true);
+  assert.equal(g.workspaceMutated, true);
+  assert.match(g.warning, /changed the workspace/);
+  assert.deepEqual(dp.fileBlind, [], "fileBlind lists responding voices only");
+  const plain = buildServer({ providers: [fake("codex", { walks: true }).provider], getConfig: () => baseConfig() });
+  const dp2 = await step(plain, { action: "dispatch_peers", sessionId: await ready(plain, {}) });
+  assert.deepEqual(dp2.reviewFiles, []);
+  assert.deepEqual(dp2.workspaceMutated, []);
+});

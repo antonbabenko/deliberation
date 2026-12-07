@@ -1456,7 +1456,8 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
         const seen = sawFilesOf(selected, peerResults, blindFiles);
         const results = peerResults.map((r) =>
           r.isError
-            ? { source: r.provider, provenance:r.provenance,cached:r.cached,isError: true, errorKind: r.errorKind, message: plainMessage(r.message), verdict: null, criticalIssues: [], model: r.model, reasoningEffort: r.reasoningEffort ?? null, ms: r.ms }
+            ? { source: r.provider, provenance:r.provenance,cached:r.cached,isError: true, errorKind: r.errorKind, message: plainMessage(r.message), verdict: null, criticalIssues: [], model: r.model, reasoningEffort: r.reasoningEffort ?? null, ms: r.ms,
+                ...(/** @type {any} */ (r).workspaceMutated ? { workspaceMutated: true } : {}) }
             // Retain the raw response `text` on the in-memory loop result so a terminal
             // persist can store it WHEN sessions.captureText is on (persistRun gates it;
             // the wire `opinions` mapping below omits text, so it never leaves the loop).
@@ -1482,11 +1483,14 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
           // "REQUEST_CHANGES (0 critical)" - nothing to accept or dismiss, so the same dissent
           // returns every round. Such a voice carries a bounded excerpt of its text instead.
           // sawFiles is a flag for the arbiter only; quorum and convergence ignore it.
-          opinions: results.map((r, i) => ({ source: r.source, isError: r.isError, errorKind: r.errorKind, ...(r.isError && r.message ? { message: r.message } : {}), verdict: r.verdict, criticalIssues: r.criticalIssues, ...(dissentExcerpt(r) ? { excerpt: dissentExcerpt(r) } : {}), model: r.model, reasoningEffort: r.reasoningEffort, ms: r.ms,
+          opinions: results.map((/** @type {any} */ r, i) => ({ source: r.source, isError: r.isError, errorKind: r.errorKind, ...(r.isError && r.message ? { message: r.message } : {}), verdict: r.verdict, criticalIssues: r.criticalIssues, ...(dissentExcerpt(r) ? { excerpt: dissentExcerpt(r) } : {}), model: r.model, reasoningEffort: r.reasoningEffort, ms: r.ms,
             sawFiles: seen[i].sawFiles, ...(seen[i].fileNotes.length ? { fileNotes: seen[i].fileNotes } : {}),
             ...(/** @type {any} */ (r).workspaceMutated ? { workspaceMutated: true, warning: "this voice changed the workspace during a read-only run; treat its review as tainted (check git status)" } : {}) })),
           // Non-errored voices that did not see the files under review (all blind voices when there are none).
           fileBlind: results.filter((r, i) => !r.isError && !seen[i].sawFiles).map((r) => r.source),
+          // What this round reviewed, and every voice (errored or not) whose read-only run changed the workspace.
+          reviewFiles: hasReview ? cur.reviewFiles : [],
+          workspaceMutated: results.filter((r) => /** @type {any} */ (r).workspaceMutated).map((r) => r.source),
           // Peers the breaker has removed. Reported so the panel can say so ONCE
           // instead of relisting them as ERRORED every round.
           ...(newlyDropped.length ? { droppedProviders: newlyDropped } : {}),

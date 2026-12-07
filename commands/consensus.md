@@ -47,7 +47,7 @@ the next action:
 |--------|-----------|----------------|------|
 | `init` | `prompt` (the plan), `expert`, `cwd`, optional `files` (`[{path}]`, up to 20, relative to `cwd`; `cwd` is required with them) | `sessionId`, `status: await_blind`, `round`, `blindPrompt` | write blind, `record_blind` |
 | `record_blind` | `sessionId`, `blindVerdict` (your verdict text) | `status: await_peers` | `dispatch_peers` |
-| `dispatch_peers` | `sessionId` | `status: await_adjudication`, `opinions[]` (per-voice `{source, isError, message?, verdict, criticalIssues, sawFiles, fileNotes?}`), `fileBlind[]` (responding voices that did not see the files under review), optional `droppedProviders[]`, optional `unavailableProviders[]` (`{name, reason}`: skipped before dispatch - no CLI / no credential); or a terminal `status: unresolved` + `stopReason` | adjudicate, `submit_adjudication` |
+| `dispatch_peers` | `sessionId` | `status: await_adjudication`, `opinions[]` (per-voice `{source, isError, message?, verdict, criticalIssues, sawFiles, fileNotes?}`), `fileBlind[]` (responding voices that cannot be shown to have the files: undelivered, or tainted by a workspace mutation), `reviewFiles[]` (echo of the paths this round reviewed), `workspaceMutated[]` (every voice, errored or not, whose read-only run changed the workspace), optional `droppedProviders[]`, optional `unavailableProviders[]` (`{name, reason}`: skipped before dispatch - no CLI / no credential); or a terminal `status: unresolved` + `stopReason` | adjudicate, `submit_adjudication` |
 | `submit_adjudication` | `sessionId`, `verdict`, `decisions[]` | `converged: true` + `finalReport` + `confidence`, OR `status: await_revision` | done, OR revise |
 | `submit_revision` | `sessionId`, `revisedPlan`, `diffSummary` | `status: await_blind` (next round), OR `status: unresolved` + `finalReport` (hit the cap) | next round, OR done |
 
@@ -212,12 +212,15 @@ in-memory `LoopState` for that `sessionId` may be gone, so recover by re-running
      ```
      Round time: 52s (slowest: gemini 52s)
      ```
-   - Then, when `fileBlind[]` is non-empty, print it on one line. With `files`, these
-     voices did not get every file under review (each opinion's `fileNotes` says why);
+   - Then, when `fileBlind[]` is non-empty, print it on one line. These responding voices
+     cannot be shown to have the files: with `files`, they did not get every file under
+     review (each opinion's `fileNotes` says why) or their run changed the workspace;
      without `files`, they are the file-blind voices, which saw only the plan text:
      ```
      Did not see the files: grok, or:glm
      ```
+     When `workspaceMutated[]` is non-empty, print it on its own line too
+     (`Changed the workspace: gemini`). A round with any such voice cannot certify a gate.
    - The reply may also carry `droppedProviders[]`: voices the circuit breaker removed
      after 2 consecutive failed rounds, so they are no longer dispatched (and no longer
      billed). Print them ONCE, on the round they first appear, and never list them among
@@ -243,8 +246,9 @@ in-memory `LoopState` for that `sessionId` may be gone, so recover by re-running
    is not a file, keep summarizing it in the `init` `prompt`.
 
    **Reviewing a diff:** write it to a file inside the repo first, for example
-   `git diff master...HEAD > .review/pr.diff` (`.review/` is gitignored), and pass that
-   path. Over 256 KiB, split it by path into `.review/pr-N.diff` parts that together cover
+   `git diff master...HEAD > .review/pr-$(git rev-parse --short HEAD).diff` (`.review/` is
+   gitignored; one file per head, never rewritten during a dispatch), and pass that path.
+   Over 256 KiB, split it by path into `.review/pr-<sha>-N.diff` parts that together cover
    the whole diff and pass every part; if it still cannot fit the limits, stop and report
    it. Never stage it under `.git/`: Gemini (agy) treats `.git/` as outside the
    workspace and denies the read in print mode (`errorKind: "permission"`), and an

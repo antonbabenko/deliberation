@@ -71,7 +71,10 @@ Fan-out and single-provider:
   repo); voices that read the repo get the path list. An
   unreadable file returns `review-file-invalid` and nothing is sent. Each opinion carries
   `sawFiles` (and `fileNotes` for files its bridge could not attach), and the reply lists
-  `fileBlind[]`: responding voices that did not see the files. An APPROVE from a voice with
+  `fileBlind[]`: responding voices that cannot be shown to have the files (undelivered, or
+  their read-only run changed the workspace), plus `reviewFiles[]` (the paths this round
+  reviewed) and `workspaceMutated[]` (every voice, errored or not, that changed the
+  workspace). An APPROVE from a voice with
   `sawFiles: false` is not evidence that the files were read. Keep context that is not a
   file, or a purely conceptual question, in the `init` `prompt`.
 - `ask-gpt` / `ask-gemini` / `ask-grok` / `ask-openrouter` - one question to one

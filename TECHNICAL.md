@@ -1937,7 +1937,12 @@ N more", inside the per-peer size cap). The standalone OpenRouter and Grok tools
 bounded trailing line, `[attachments not delivered: ...]`, to their content text, for clients
 that forward only `content`; text fed to the consensus review parser never carries it. An opinion also
 carries `fileNotes` for its undelivered review ids. The reply always has `fileBlind`: the
-non-errored voices with `sawFiles: false`.
+non-errored voices with `sawFiles: false`, that is, responding voices that cannot be shown to
+have the files (undelivered, or tainted by a workspace mutation). It also has `reviewFiles`,
+the relative paths this round reviewed (`[]` without files), and `workspaceMutated`, every
+voice, errored or not, whose read-only run changed the workspace; those opinions carry
+`workspaceMutated` and a `warning`. A round with a non-empty `workspaceMutated` cannot certify
+the pre-merge gate (AGENTS.md), which also names each diff by head: `.review/pr-<sha>.diff`.
 
 **Persistence.** A terminal record stores `reviewFiles: { root, paths }` as metadata only.
 `session-revisit` never attaches them again.
@@ -2517,7 +2522,7 @@ to invoke or not invoke. Edit these to change expert behavior for your workflow.
 | Tool not appearing | Run `claude mcp list` and verify registration |
 | Expert not triggered | Ask explicitly: "Ask GPT to review...", "Ask Gemini to review...", or "Ask Grok to review..." |
 | An advisory Gemini run returned `workspaceMutated: true` | The delegate wrote to the consulted repo despite read-only mode (the OS sandbox is macOS-only; Linux relies on detection). Nothing was auto-reverted - review `git status` / `git log` and discard unwanted changes. Treat that result as tainted. |
-| Gemini fails with `errorKind: "permission"` (agy: `headless mode cannot prompt for`, `auto-denied`) | The delegate tried to read a file outside the workspace, usually through a symlink in the consulted repo, a file its `AGENTS.md` tells it to read, or a file under the repo's `.git/` (agy treats `.git/` as outside the workspace even when it is inside `cwd`). For a review diff, write it to a gitignored path inside the repo (for example `.review/pr.diff`) instead of `.git/`; an advisory Gemini run has no shell, so it cannot run `git diff` itself. Add `read_file(<absolute dir>)` to `permissions.allow` in agy's CLI settings (`~/.gemini/antigravity-cli/settings.json` with agy 1.5 on macOS); for a direct `gemini` tool call, passing the symlink target's directory in `include-directories` also works. Do not follow agy's `--dangerously-skip-permissions` suggestion |
+| Gemini fails with `errorKind: "permission"` (agy: `headless mode cannot prompt for`, `auto-denied`) | The delegate tried to read a file outside the workspace, usually through a symlink in the consulted repo, a file its `AGENTS.md` tells it to read, or a file under the repo's `.git/` (agy treats `.git/` as outside the workspace even when it is inside `cwd`). For a review diff, write it to a gitignored path inside the repo (for example `.review/pr-<sha>.diff`) instead of `.git/`; an advisory Gemini run has no shell, so it cannot run `git diff` itself. Add `read_file(<absolute dir>)` to `permissions.allow` in agy's CLI settings (`~/.gemini/antigravity-cli/settings.json` with agy 1.5 on macOS); for a direct `gemini` tool call, passing the symlink target's directory in `include-directories` also works. Do not follow agy's `--dangerously-skip-permissions` suggestion |
 | Advisory Gemini run errors with a `sandbox-exec` failure on macOS | The Seatbelt wrapper could not start. Set `DELIBERATION_DISABLE_OS_SANDBOX=1` to fall back to prompt-guard + detection while investigating. |
 
 `agy` print mode does not enforce folder trust, so there is no trust prompt to clear. Soft-timeout recovery (stdout-drain) is documented in [Gemini timeout recovery](#gemini-timeout-recovery).
