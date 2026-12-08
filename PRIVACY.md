@@ -32,7 +32,8 @@ Orientation bundle: by default, Deliberation adds repo files from the current di
 requests for Grok, OpenRouter, Bedrock, Ollama, LM Studio and Gemini on an API key: one of `AGENTS.md` or `CLAUDE.md`, any of `package.json`,
 `pyproject.toml`, `Cargo.toml`, `go.mod`, `tsconfig.json` and `main.tf`, and `README.md`.
 The default limits are 6 files and 16000 bytes. Set `orientation.enabled` to `false` to
-stop this.
+stop this. Files you pass to `/consensus` for review (`files` on `consensus-step` `init`)
+go to the same providers whatever `orientation.enabled` is.
 
 Each vendor's own terms and privacy policy apply to what it receives:
 

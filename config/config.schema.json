@@ -227,13 +227,13 @@
     },
     "orientation": {
       "type": "object",
-      "description": "Auto-attach of a small repo orientation bundle (CLAUDE.md/AGENTS.md/README/manifest) to file-blind advisory providers (Grok/OpenRouter) so they reach context parity with Codex/Gemini. Default ON; the bundle is read from cwd and sent to those providers, so turn it off when the repo root holds files you do not want sent to Grok or OpenRouter.",
+      "description": "Auto-attach of a small repo orientation bundle (CLAUDE.md/AGENTS.md/README/manifest) to file-blind advisory providers (Grok, OpenRouter, Bedrock, Ollama, LM Studio and Gemini on an API key) so they reach context parity with Codex and Gemini on agy. Default ON; the bundle is read from cwd and sent to those providers, so turn it off when the repo root holds files you do not want sent to them. Files passed to consensus-step init are sent to the same providers whatever this setting is.",
       "additionalProperties": false,
       "properties": {
         "enabled": {
           "type": "boolean",
           "default": true,
-          "description": "When true, dispatch auto-attaches existing high-signal repo files to Grok/OpenRouter (never to Codex/Gemini, which walk cwd). Default ON."
+          "description": "When true, dispatch auto-attaches existing high-signal repo files to file-blind providers (Grok, OpenRouter, Bedrock, Ollama, LM Studio and Gemini on an API key); never to Codex or Gemini on agy, which walk cwd. Default ON."
         },
         "maxFiles": {
           "type": "integer",
