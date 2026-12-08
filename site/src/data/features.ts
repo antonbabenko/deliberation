@@ -58,6 +58,7 @@ ${tbl('Setup and upkeep commands', ['Command', 'What it does'], [
   [c('/deliberation:setup'), 'Configures the provider servers and the orchestration rules. One time.'],
   [c('/deliberation:help'), 'How to use Deliberation on your host, with example prompts to paste.'],
   [c('/deliberation:doctor'), 'Health check of config, provider CLIs and keys, sessions and debug flags, and path drift, with fixes. Read-only.'],
+  [c('/deliberation:ping-models'), 'Sends one short call to every model in ask-all or consensus and prints status, time against timeout, tokens in and out. Billed.'],
   [c('/deliberation:dashboard'), 'Starts the local read-only dashboard and prints its URL.'],
   [c('/deliberation:analyze'), 'Reads recent runs and suggests model, reasoning effort and fan-out changes. Advisory.'],
   [c('/deliberation:codex-login'), 'Logs GPT in on this machine with a ChatGPT device login: a link and a one-time code.'],
@@ -168,7 +169,7 @@ ${tbl('Session settings, under the sessions key', ['Key', 'Default', 'What it co
     {
       id: 'analyze',
       title: 'Analyze and doctor',
-      brief: 'Tuning advice from your own runs, and a read-only health check. Neither calls a provider.',
+      brief: 'Tuning advice from your own runs, a read-only health check, and a live ping of every model.',
       html: `
 <p>${c('analyze')} reads the opt-in debug log and the session store and returns tuning advice. It writes nothing. Timing and agreement are reported side by side and are not joined.</p>
 <ul>
@@ -177,6 +178,7 @@ ${tbl('Session settings, under the sessions key', ['Key', 'Default', 'What it co
 <li>Advice: drop a slow or redundant model from ${c('ask-all')}, lower a model's reasoning effort, change ${c('routing.maxFanout')}.</li>
 </ul>
 <p>${c('doctor')} is a read-only health check. Each finding has a status (${c('ok')}, ${c('warn')}, ${c('fail')}, ${c('info')}), a message and, where one exists, a fix. It makes no provider call and starts no login. Run it first when a provider is missing from ${c('panel')}.</p>
+<p>${c('ping-models')} is the live check that comes after: one short billed call to every model in ${c('ask-all')} or ${c('consensus')}, with its configured model, effort, timeout and ${c('maxTokens')}. It reports each model's status, time against its timeout, and tokens in and out, so a dead key, a model without access or a too-small ${c('maxTokens')} shows up before a real run.</p>
 <p>The debug log is off by default (${c('debug.enabled')}). It records one line per provider call and per consensus round, and never prompts, responses or issue descriptions.</p>`,
     },
     {
