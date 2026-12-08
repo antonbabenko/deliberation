@@ -4,7 +4,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { buildServer } = require("../server/mcp/index.js");
 const { validateConfig } = require("../server/openrouter/config.js");
-const { PING_PROMPT } = require("../server/mcp/ping.js");
+const { PING_PROMPT, hostCapped } = require("../server/mcp/ping.js");
 
 /**
  * @param {string} name
@@ -91,7 +91,7 @@ test("PM5: a record on a provider that needs a login is reported, not called", a
   const srv = buildServer({ providers: [fake("bedrock", calls, { health: { ok: true, needsLogin: true } })], getConfig: () => cfg });
   const out = await ping(srv);
   assert.equal(calls.length, 0);
-  assert.deepEqual(out.unavailable, [{ name: "bedrock:r", reason: "no login yet" }]);
+  assert.deepEqual(out.unavailable, [{ name: "bedrock:r", reason: "no login yet", fix: "log this provider in, then ping again" }]);
 });
 
 test("PM6: a target that throws becomes one failed row; the others still report", async () => {
@@ -149,6 +149,22 @@ test("PM9: a login lost after the probe is caught at dispatch; a timeout names t
   } finally {
     if (saved === undefined) delete process.env.MCP_TOOL_TIMEOUT; else process.env.MCP_TOOL_TIMEOUT = saved;
   }
+});
+
+test("PM10: a provider down at dispatch is not called; failed rows keep the configured effort; host-cap is caught after a late retry", async () => {
+  /** @type {any[]} */ const calls = [];
+  let probes = 0;
+  const cfg = validateConfig({ version: 1, providers: { codex: { enabled: false }, gemini: { enabled: false }, bedrock: { defaults: { reasoningEffort: "high" } } }, models: { r: { provider: "bedrock", model: "m" } } }, {}).resolved;
+  const bedrock = { ...fake("bedrock", calls), async health() { probes++; return probes > 1 ? { ok: false, reason: "key revoked" } : { ok: true }; } };
+  const grok = fake("grok", calls, { answer: () => ({ model: "g", isError: true, errorKind: "auth", retryable: false, message: "401" }) });
+  const out = await ping(buildServer({ providers: [grok, bedrock], getConfig: () => cfg }));
+  const b = out.results.find((/** @type {any} */ r) => r.name === "bedrock:r");
+  assert.deepEqual([b.ok, b.errorKind, b.message, b.reasoningEffort], [false, "unavailable", "key revoked", "high"]);
+  assert.equal(calls.some((c) => c.name === "bedrock"), false);
+  assert.equal(hostCapped(null, null, 1000), false, "no host cap");
+  assert.equal(hostCapped(900000, 400000, 600000), false, "own timeout");
+  assert.equal(hostCapped(500000, 400000, 600000), true, "cap shorter before the call");
+  assert.equal(hostCapped(900000, 1000, 600000), true, "cap ran out by the end");
 });
 
 test("PM4: pings skip the result cache, and a reply other than pong is flagged", async () => {
