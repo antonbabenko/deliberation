@@ -183,7 +183,7 @@ These apply to every MCP host, not just Claude Code:
   manifests, and README.md, up to `maxFiles` files, default 6, within a `maxBytes`
   content budget, default 16000 bytes, about 4K tokens; a file that does not fit is
   cut and marked as truncated) to file-blind
-  providers (Gemini on the API key, Grok, OpenRouter) when they carry no files of their own.
+  providers (Grok, OpenRouter, Bedrock, Ollama, LM Studio and Gemini on an API key) when they carry no files of their own.
   This gives them the same repo grounding that Codex and Gemini on `agy` get by walking the
   filesystem. Set `enabled` to
   `false` to opt out when the repo root holds files you do not want sent to those providers.

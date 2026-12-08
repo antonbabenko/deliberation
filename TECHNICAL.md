@@ -1755,7 +1755,7 @@ standalone `grok` tool and the unified server share them:
 ## Orientation auto-attach
 
 A mechanism, on by default, that automatically attaches a small repo orientation bundle to
-advisory calls targeting **file-blind providers** (Grok and OpenRouter), so they
+advisory calls targeting **file-blind providers** (Grok, OpenRouter, Bedrock, Ollama, LM Studio and Gemini on an API key), so they
 reach context parity with Codex and Gemini, which already walk `cwd` under their
 read-only sandboxes. Default ON - set `orientation.enabled` to `false` when the repo
 root holds files you do not want sent to those providers.

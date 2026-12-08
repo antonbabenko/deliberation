@@ -29,7 +29,7 @@ config:
   each request to the model you picked under your account's Bedrock settings.
 
 Orientation bundle: by default, Deliberation adds repo files from the current directory to
-requests for Grok, OpenRouter and Bedrock: one of `AGENTS.md` or `CLAUDE.md`, any of `package.json`,
+requests for Grok, OpenRouter, Bedrock, Ollama, LM Studio and Gemini on an API key: one of `AGENTS.md` or `CLAUDE.md`, any of `package.json`,
 `pyproject.toml`, `Cargo.toml`, `go.mod`, `tsconfig.json` and `main.tf`, and `README.md`.
 The default limits are 6 files and 16000 bytes. Set `orientation.enabled` to `false` to
 stop this.

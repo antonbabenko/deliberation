@@ -308,7 +308,8 @@ needed for those calls, and the key is never passed to `agy`.
 - Implementation (`workspace-write`) calls run on `agy` under `auto` and `agy`, since only a
   local CLI can edit your files.
 - On the API path Gemini cannot read your workspace, so `/ask-all` and `/consensus` attach the
-  orientation bundle to it, as they do for Grok and OpenRouter.
+  orientation bundle to it, as they do for the other file-blind providers (Grok, OpenRouter,
+  Bedrock, Ollama, LM Studio).
 - Reasoning effort on the API path is sent as `reasoning_effort` from `providers.defaults.reasoningEffort`. Google accepts `minimal` / `low` / `medium` / `high`;
   thinking cannot be turned off on Gemini 3 and later models.
 
