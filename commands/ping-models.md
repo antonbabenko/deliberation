@@ -57,7 +57,10 @@ when one applies:
 
 - `auth`: the key or login is wrong, expired or has no access to that model (for Bedrock, enable
   model access in the account and region, or check the inference profile ID).
-- `timeout`: raise `providers.<name>.timeout` or the record's `timeout`.
+- `timeout` with `limitedBy: "timeout"`: raise `providers.<name>.timeout` or the record's
+  `timeout`. With `limitedBy: "host-cap"` the tool call ran out of the host's cap
+  (`MCP_TOOL_TIMEOUT`) while waiting its turn on that provider: raising the model's timeout
+  will not help; ping again, or raise the host cap.
 - `parse` naming `finish_reason: length`: raise the record's `maxTokens` (or
   `providers.bedrock.defaults.maxTokens`) or lower its reasoning effort.
 - `rate-limit`: the provider's quota; wait for its reset.

@@ -4,6 +4,8 @@
 // uses the model's configured settings (model, effort, timeout, maxTokens) and skips the cache.
 
 const { pinAlias } = require("../../core/registry.js");
+const { providerEnabled } = require("../../core/provider.js");
+const { remainingHostBudgetMs } = require("../../core/host-budget.js");
 
 const PING_PROMPT = "This is a connectivity check. Reply with exactly one word: pong";
 const MAX_MESSAGE_CHARS = 300;
@@ -45,6 +47,8 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
     const prov = m.provider || "openrouter";
     const name = `${prov}:${m.alias}`;
     const base = byName.get(prov);
+    // Config loading already drops records of a disabled provider; checked again so a ping never bills one.
+    if (!providerEnabled(config, prov) || (prov === "openrouter" && or.enabled === false)) continue;
     if (!base) { unavailable.push({ name, reason: `provider "${prov}" is not registered` }); continue; }
     const reason = unhealthy.get(prov);
     if (reason) { unavailable.push({ name, reason }); continue; }
@@ -58,9 +62,17 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
     /** @type {any} */ let r;
     const t0 = Date.now();
     // One target that throws must not cost the user the other rows.
+    /** @type {number|null} */ let budget = null;
     try {
       settings = (p.resolveSettings && p.resolveSettings({ prompt: "", context })) || {};
-      r = await askOne(p, { prompt: PING_PROMPT, context }, { logger, tool: "ping-models", startedAt });
+      // Checked again right before the call: a provider that needs a login now is never called.
+      const h = await p.health();
+      if (h && /** @type {any} */ (h).needsLogin === true) {
+        r = { isError: true, errorKind: "auth", message: "no login yet: run the codex-login tool, then ping again", ms: 0 };
+      } else {
+        budget = remainingHostBudgetMs(typeof startedAt === "number" ? startedAt : t0);
+        r = await askOne(p, { prompt: PING_PROMPT, context }, { logger, tool: "ping-models", startedAt });
+      }
     } catch (e) {
       r = { isError: true, errorKind: "unknown", message: String((e && /** @type {any} */ (e).message) || e), ms: Date.now() - t0 };
     }
@@ -75,6 +87,8 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
       ms: r.ms,
       ok: !r.isError,
       ...(r.isError ? { errorKind: r.errorKind, message: String(r.message || "").slice(0, MAX_MESSAGE_CHARS) } : {}),
+      // Which limit a timeout hit: what was left of the host's tool-call cap, or the model's own timeout.
+      ...(r.isError && r.errorKind === "timeout" ? { limitedBy: budget !== null && (typeof settings.timeoutMs !== "number" || budget < settings.timeoutMs) ? "host-cap" : "timeout" } : {}),
       tokensIn: r.usage && typeof r.usage.promptTokens === "number" ? r.usage.promptTokens : null,
       tokensOut: r.usage && typeof r.usage.completionTokens === "number" ? r.usage.completionTokens : null,
       ...(r.isError ? {} : { reply: reply.slice(0, MAX_REPLY_CHARS), pong: /^pong\W*$/i.test(reply) }),

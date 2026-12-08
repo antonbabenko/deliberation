@@ -123,6 +123,34 @@ test("PM7: models on one provider are pinged one at a time; providers run in par
   assert.deepEqual(out.results.map((/** @type {any} */ r) => r.name), ["grok", "openrouter:a", "openrouter:b", "openrouter:d"], "order kept");
 });
 
+test("PM8: records of a disabled provider are not pinged even if they reach the list", async () => {
+  /** @type {any[]} */ const calls = [];
+  const cfg = { providers: { codex: { enabled: false }, gemini: { enabled: false }, grok: { enabled: false }, bedrock: { enabled: false } },
+    openrouter: { enabled: false, models: [{ alias: "r", provider: "bedrock", model: "m" }, { alias: "o", provider: "openrouter", model: "x/o" }] } };
+  const out = await ping(buildServer({ providers: [fake("bedrock", calls), fake("openrouter", calls)], getConfig: () => cfg }));
+  assert.equal(calls.length, 0);
+  assert.deepEqual(out.results, []);
+});
+
+test("PM9: a login lost after the probe is caught at dispatch; a timeout names the limit it hit", async () => {
+  /** @type {any[]} */ const calls = [];
+  let probes = 0;
+  const cfg = validateConfig({ version: 1, providers: { codex: { enabled: false }, gemini: { enabled: false } }, models: { r: { provider: "bedrock", model: "m" } } }, {}).resolved;
+  const bedrock = { ...fake("bedrock", calls), async health() { probes++; return probes > 1 ? { ok: true, needsLogin: true } : { ok: true }; } };
+  const grok = fake("grok", calls, { answer: () => ({ model: "g", isError: true, errorKind: "timeout", retryable: false, message: "timed out" }) });
+  const saved = process.env.MCP_TOOL_TIMEOUT;
+  process.env.MCP_TOOL_TIMEOUT = "60000";
+  try {
+    const out = await ping(buildServer({ providers: [grok, bedrock], getConfig: () => cfg }));
+    const b = out.results.find((/** @type {any} */ r) => r.name === "bedrock:r");
+    assert.deepEqual([b.ok, b.errorKind], [false, "auth"]);
+    assert.equal(calls.some((c) => c.name === "bedrock"), false);
+    assert.equal(out.results.find((/** @type {any} */ r) => r.name === "grok").limitedBy, "host-cap", "60s cap left is below grok's default timeout");
+  } finally {
+    if (saved === undefined) delete process.env.MCP_TOOL_TIMEOUT; else process.env.MCP_TOOL_TIMEOUT = saved;
+  }
+});
+
 test("PM4: pings skip the result cache, and a reply other than pong is flagged", async () => {
   /** @type {any[]} */ const calls = [];
   const cfg = validateConfig({ version: 1, providers: { codex: { enabled: false }, gemini: { enabled: false } } }, {}).resolved;

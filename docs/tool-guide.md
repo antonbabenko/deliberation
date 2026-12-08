@@ -140,7 +140,8 @@ Fan-out and single-provider:
   effort, timeout and `maxTokens` and skips the cache, so it shows a dead key, missing model
   access, a wrong model ID, a too-small `maxTokens` or a too-short timeout. Returns
   `{ results[], unavailable[], summary }`; each result has `name`, `model`, `reasoningEffort`,
-  `timeoutMs`, `maxTokens`, `ms`, `ok`, `errorKind`/`message` on failure, `tokensIn` /
+  `timeoutMs`, `maxTokens`, `ms`, `ok`, `errorKind`/`message` on failure (plus `limitedBy`
+  `timeout` or `host-cap` on a timeout), `tokensIn` /
   `tokensOut` and `reply`/`pong` on success. A CLI with no login is listed as unavailable and
   never logged in. Providers run in parallel, models on one provider one at a time. Billed: one
   call per model, plus one retry on a transient error.
