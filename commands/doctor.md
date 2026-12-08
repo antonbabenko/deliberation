@@ -2,7 +2,7 @@
 name: doctor
 description: Check Deliberation's health - config, provider CLIs, sessions/debug, and path drift - and suggest fixes. Read-only; never changes anything.
 allowed-tools: Bash, Read, AskUserQuestion, mcp__deliberation__doctor, mcp__deliberation__ping-models
-timeout: 60000
+timeout: 1860000
 ---
 
 # Doctor
@@ -70,7 +70,7 @@ now? One short billed call per model (/deliberation:ping-models)." Options: "Yes
 (Recommended)" / "No, skip".
 
 **If yes**, call `mcp__deliberation__ping-models({})` and render the result exactly as
-`commands/ping-models.md` Step 2 says. **If no**, finish.
+`${CLAUDE_PLUGIN_ROOT}/commands/ping-models.md` Step 2 says (Read it first). **If no**, finish.
 
 ## Rules
 

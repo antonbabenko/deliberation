@@ -2,7 +2,7 @@
 name: setup
 description: Configure Deliberation with Codex (GPT), Gemini, Grok, and OpenRouter MCP servers
 allowed-tools: Bash, Read, AskUserQuestion, mcp__deliberation__ping-models
-timeout: 60000
+timeout: 1860000
 ---
 
 # Setup
@@ -136,7 +136,7 @@ IDs and timeouts? One short billed call per model (/deliberation:ping-models)." 
 ping them (Recommended)" / "No, skip".
 
 **If yes**, call `mcp__deliberation__ping-models({})` and render the result exactly as
-`commands/ping-models.md` Step 2 says. If the tool is not there yet (the server has not
+`${CLAUDE_PLUGIN_ROOT}/commands/ping-models.md` Step 2 says (Read it first). If the tool is not there yet (the server has not
 restarted since setup), say to restart and run `/deliberation:ping-models`. **If no**, go on.
 
 ## Step 5: Ask about starring

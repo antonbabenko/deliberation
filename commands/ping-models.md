@@ -17,7 +17,8 @@ Who gets pinged: the enabled built-ins (GPT, Gemini, Grok) and every model recor
 `askAll` or `consensus` on, ignoring `routing.maxFanout` and `experts`. A CLI with no login yet
 is listed as unavailable; the ping never starts a login.
 
-Each call is billed like any other request. A model with a high reasoning effort can spend
+Each call is billed like any other request, and a transient error (network, rate limit, 5xx)
+gets one retry, as on every call. A model with a high reasoning effort can spend
 hundreds of output tokens even on "pong".
 
 ## Step 1: One call
@@ -44,7 +45,8 @@ The result is `{ results[], unavailable[], summary }`. Render one table, one row
 - **Model**: `name`, then `model` in parentheses. Add `(consensus)` when `context` is `consensus`.
 - **Status**: `OK` when `ok` and `pong`; `OK (reply: "<reply>")` when `ok` but not `pong`;
   `FAIL <errorKind>` otherwise.
-- **Time / timeout**: `ms` and `timeoutMs`, both in seconds with one decimal (`4.2s / 600.0s`).
+- **Time / timeout**: `ms` and `timeoutMs` are milliseconds; divide each by 1000 and show seconds
+  with one decimal (`4200` and `600000` become `4.2s / 600.0s`).
   `-` for a missing value.
 - **Tokens in / out**: `tokensIn / tokensOut`; `-` when `null` (CLI providers do not report
   usage).

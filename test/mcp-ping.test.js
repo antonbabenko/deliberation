@@ -85,6 +85,15 @@ test("PM3: errors, unhealthy providers and a codex with no login are reported; t
   assert.deepEqual(out.summary, { ok: 2, failed: 1, unavailable: 2 });
 });
 
+test("PM5: a record on a provider that needs a login is reported, not called", async () => {
+  /** @type {any[]} */ const calls = [];
+  const cfg = validateConfig({ version: 1, providers: { codex: { enabled: false }, gemini: { enabled: false }, grok: { enabled: false } }, models: { r: { provider: "bedrock", model: "m" } } }, {}).resolved;
+  const srv = buildServer({ providers: [fake("bedrock", calls, { health: { ok: true, needsLogin: true } })], getConfig: () => cfg });
+  const out = await ping(srv);
+  assert.equal(calls.length, 0);
+  assert.deepEqual(out.unavailable, [{ name: "bedrock:r", reason: "no login yet" }]);
+});
+
 test("PM4: pings skip the result cache, and a reply other than pong is flagged", async () => {
   /** @type {any[]} */ const calls = [];
   const cfg = validateConfig({ version: 1, providers: { codex: { enabled: false }, gemini: { enabled: false } } }, {}).resolved;

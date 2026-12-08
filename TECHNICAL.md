@@ -677,11 +677,11 @@ with `askAll` or `consensus` on. Unlike `panel`, it ignores `routing.maxFanout` 
 records' `experts` lists, so every configured model is checked. Each call goes through the
 normal `askOne` path with the model's own settings (model, reasoning effort, timeout,
 `maxTokens`; a consensus-only record is pinged in the consensus context) and skips the result
-cache. Transient errors get the usual single retry.
+cache. Transient errors get the usual single retry, so a model can be called twice.
 
 A provider whose health probe fails is listed in `unavailable` with the reason; a CLI with no
-login yet (codex) is listed there too, with the `codex-login` fix, and is never called, so a
-ping never starts a login.
+login yet (codex, or any record on a provider that reports one) is listed there too and is
+never called, so a ping never starts a login.
 
 Each row of `results` has `name`, `context`, `model`, `reasoningEffort`, `timeoutMs`,
 `maxTokens`, `ms`, `ok`, `errorKind` and `message` (cut to 300 characters) on failure,

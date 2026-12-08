@@ -48,6 +48,7 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
     if (!base) { unavailable.push({ name, reason: `provider "${prov}" is not registered` }); continue; }
     const reason = unhealthy.get(prov);
     if (reason) { unavailable.push({ name, reason }); continue; }
+    if (needsLogin.has(prov)) { unavailable.push({ name, reason: "no login yet" }); continue; }
     targets.push({ p: pinAlias(base, m, prov === "openrouter" ? or.defaults : undefined, config), context: m.askAll === false ? "consensus" : "ask" });
   }
 
