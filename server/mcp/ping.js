@@ -5,7 +5,7 @@
 
 const { pinAlias } = require("../../core/registry.js");
 const { providerEnabled } = require("../../core/provider.js");
-const { remainingHostBudgetMs, HOST_BUDGET_MIN_MS } = require("../../core/host-budget.js");
+const { remainingHostBudgetMs } = require("../../core/host-budget.js");
 
 const PING_PROMPT = "This is a connectivity check. Reply with exactly one word: pong";
 const MAX_MESSAGE_CHARS = 300;
@@ -16,16 +16,6 @@ const loginFix = (name) => (name.split(":")[0] === "codex" ? CODEX_LOGIN_FIX : "
 
 /** @typedef {import("../../core/types.js").Provider} Provider */
 
-/**
- * Whether the host's tool-call cap, not the model's own timeout, ended a timed-out ping.
- * @param {number|null} before  remaining host budget when the call started (null: no cap)
- * @param {number|null} after  remaining host budget when it returned
- * @param {unknown} timeoutMs  the model's configured timeout
- */
-function hostCapped(before, after, timeoutMs) {
-  if (before === null || after === null) return false;
-  return (typeof timeoutMs === "number" && before < timeoutMs) || after <= HOST_BUDGET_MIN_MS + 1000;
-}
 
 /**
  * @param {Object} deps
@@ -77,8 +67,7 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
     const t0 = Date.now();
     // One target that throws must not cost the user the other rows.
     const capStart = typeof startedAt === "number" ? startedAt : t0;
-    /** @type {number|null} */ let budgetBefore = null;
-    /** @type {number|null} */ let budgetAfter = null;
+    /** @type {number|null} */ let hostBudgetMs = null;
     try {
       settings = (p.resolveSettings && p.resolveSettings({ prompt: "", context })) || {};
       // Checked again right before the call: a provider that is down or needs a login now is never called.
@@ -88,9 +77,9 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
       } else if (h.needsLogin === true) {
         r = { isError: true, errorKind: "auth", message: `no login yet: ${loginFix(p.name)}`, ms: 0 };
       } else {
-        budgetBefore = remainingHostBudgetMs(capStart);
+        // The same clock callProvider fits the call to: its deadline is min(timeoutMs, this).
+        hostBudgetMs = remainingHostBudgetMs(capStart);
         r = await askOne(p, { prompt: PING_PROMPT, context }, { logger, tool: "ping-models", startedAt });
-        budgetAfter = remainingHostBudgetMs(capStart);
       }
     } catch (e) {
       r = { isError: true, errorKind: "unknown", message: String((e && /** @type {any} */ (e).message) || e), ms: Date.now() - t0 };
@@ -108,8 +97,7 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
       ok: !r.isError,
       ...(r.isError ? { errorKind: r.errorKind, message: String(r.message || "").slice(0, MAX_MESSAGE_CHARS) } : {}),
       // Which limit a timeout hit: what was left of the host's tool-call cap, or the model's own timeout.
-      // host-cap: the cap left less than the model's timeout before the call, or ran out by its end (a retry can start late).
-      ...(r.isError && r.errorKind === "timeout" ? { limitedBy: hostCapped(budgetBefore, budgetAfter, settings.timeoutMs) ? "host-cap" : "timeout" } : {}),
+      hostBudgetMs,
       tokensIn: r.usage && typeof r.usage.promptTokens === "number" ? r.usage.promptTokens : null,
       tokensOut: r.usage && typeof r.usage.completionTokens === "number" ? r.usage.completionTokens : null,
       ...(r.isError ? {} : { reply: reply.slice(0, MAX_REPLY_CHARS), pong: /^pong\W*$/i.test(reply) }),
@@ -135,4 +123,4 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
   };
 }
 
-module.exports = { runPing, hostCapped, PING_PROMPT };
+module.exports = { runPing, PING_PROMPT };

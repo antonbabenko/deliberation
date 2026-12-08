@@ -4,7 +4,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { buildServer } = require("../server/mcp/index.js");
 const { validateConfig } = require("../server/openrouter/config.js");
-const { PING_PROMPT, hostCapped } = require("../server/mcp/ping.js");
+const { PING_PROMPT } = require("../server/mcp/ping.js");
 
 /**
  * @param {string} name
@@ -132,7 +132,7 @@ test("PM8: records of a disabled provider are not pinged even if they reach the 
   assert.deepEqual(out.results, []);
 });
 
-test("PM9: a login lost after the probe is caught at dispatch; a timeout names the limit it hit", async () => {
+test("PM9: a login lost after the probe is caught at dispatch; the host cap left is reported", async () => {
   /** @type {any[]} */ const calls = [];
   let probes = 0;
   const cfg = validateConfig({ version: 1, providers: { codex: { enabled: false }, gemini: { enabled: false } }, models: { r: { provider: "bedrock", model: "m" } } }, {}).resolved;
@@ -145,13 +145,15 @@ test("PM9: a login lost after the probe is caught at dispatch; a timeout names t
     const b = out.results.find((/** @type {any} */ r) => r.name === "bedrock:r");
     assert.deepEqual([b.ok, b.errorKind], [false, "auth"]);
     assert.equal(calls.some((c) => c.name === "bedrock"), false);
-    assert.equal(out.results.find((/** @type {any} */ r) => r.name === "grok").limitedBy, "host-cap", "60s cap left is below grok's default timeout");
+    const g = out.results.find((/** @type {any} */ r) => r.name === "grok");
+    assert.ok(g.hostBudgetMs > 0 && g.hostBudgetMs <= 55000, "remaining host cap reported");
+    assert.ok(g.hostBudgetMs < g.timeoutMs, "so the cap, not the model timeout, set the deadline");
   } finally {
     if (saved === undefined) delete process.env.MCP_TOOL_TIMEOUT; else process.env.MCP_TOOL_TIMEOUT = saved;
   }
 });
 
-test("PM10: a provider down at dispatch is not called; failed rows keep the configured effort; host-cap is caught after a late retry", async () => {
+test("PM10: a provider down at dispatch is not called; failed rows keep the configured effort; the configured effort shows on failed rows", async () => {
   /** @type {any[]} */ const calls = [];
   let probes = 0;
   const cfg = validateConfig({ version: 1, providers: { codex: { enabled: false }, gemini: { enabled: false }, bedrock: { defaults: { reasoningEffort: "high" } } }, models: { r: { provider: "bedrock", model: "m" } } }, {}).resolved;
@@ -161,10 +163,6 @@ test("PM10: a provider down at dispatch is not called; failed rows keep the conf
   const b = out.results.find((/** @type {any} */ r) => r.name === "bedrock:r");
   assert.deepEqual([b.ok, b.errorKind, b.message, b.reasoningEffort], [false, "unavailable", "key revoked", "high"]);
   assert.equal(calls.some((c) => c.name === "bedrock"), false);
-  assert.equal(hostCapped(null, null, 1000), false, "no host cap");
-  assert.equal(hostCapped(900000, 400000, 600000), false, "own timeout");
-  assert.equal(hostCapped(500000, 400000, 600000), true, "cap shorter before the call");
-  assert.equal(hostCapped(900000, 1000, 600000), true, "cap ran out by the end");
 });
 
 test("PM4: pings skip the result cache, and a reply other than pong is flagged", async () => {
