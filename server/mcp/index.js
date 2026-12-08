@@ -2027,12 +2027,15 @@ function bedrockBridge(bridge) {
 /**
  * Bedrock's OpenAI-compatible endpoint: providers.bedrock.apiBase, else the bedrock-runtime
  * host in providers.bedrock.region, then AWS_REGION, then AWS_DEFAULT_REGION, then us-east-1.
+ * A source that is not an AWS region code is skipped.
  * @param {{apiBase?: string, region?: string}|undefined} block  resolved providers.bedrock
  * @param {Record<string, string|undefined>} env
  */
 function bedrockApiBase(block, env) {
   if (block && block.apiBase) return block.apiBase;
-  const region = (block && block.region) || env.AWS_REGION || env.AWS_DEFAULT_REGION || "us-east-1";
+  // The region becomes part of the host that receives the Bearer key: skip any source that is not a region code.
+  const { AWS_REGION_RE } = require("../openrouter/config.js");
+  const region = [block && block.region, env.AWS_REGION, env.AWS_DEFAULT_REGION].find((r) => typeof r === "string" && AWS_REGION_RE.test(r)) || "us-east-1";
   return `https://bedrock-runtime.${region}.amazonaws.com/openai/v1`;
 }
 

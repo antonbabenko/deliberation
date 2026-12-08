@@ -35,6 +35,7 @@ test("BR2: endpoint precedence is apiBase, region, AWS_REGION, AWS_DEFAULT_REGIO
   assert.equal(bedrockApiBase({}, env), "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1");
   assert.equal(bedrockApiBase(undefined, { AWS_DEFAULT_REGION: "ap-south-1" }), "https://bedrock-runtime.ap-south-1.amazonaws.com/openai/v1");
   assert.equal(bedrockApiBase(undefined, {}), "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1");
+  assert.equal(bedrockApiBase(undefined, { AWS_REGION: "evil.example/x", AWS_DEFAULT_REGION: "eu-central-1" }), "https://bedrock-runtime.eu-central-1.amazonaws.com/openai/v1", "a bad env region is skipped");
 });
 
 test("BR3: defaults map to wire names, drop bad values, and own the timeout below providers.bedrock.timeout", () => {
@@ -83,6 +84,23 @@ test("BR5: resolved settings and registry selection carry the defaults from a lo
   assert.deepEqual(sel.providers.map((p) => p.name), ["bedrock:gpt", "bedrock:glm"]);
   for (const p of sel.providers) await p.ask({ prompt: "p", context: "consensus" });
   assert.deepEqual(seen.map((q) => [q.reasoningEffort, q.maxTokens]), [["high", 8192], ["high", 2048]]);
+});
+
+test("BR7: ollama and lmstudio records resolve as before when providers.defaults and bedrock.defaults are set", async () => {
+  const cfg = validateConfig({ version: 1, providers: { defaults: { reasoningEffort: "high", consensusReasoningEffort: "low" }, bedrock: { defaults: { reasoningEffort: "max", maxTokens: 9999, temperature: 0.5 } } },
+    models: { local: { provider: "ollama", model: "llama", consensus: true }, studio: { provider: "lmstudio", model: "qwen", reasoningEffort: "medium", consensus: true } } }).resolved;
+  for (const name of ["ollama:local", "lmstudio:studio"]) {
+    const s = resolveSettings(name, cfg);
+    assert.equal(s.maxTokens, undefined, name);
+    assert.equal(s.temperature, undefined, name);
+    assert.notEqual(s.askEffort, "max", name);
+  }
+  assert.equal(resolveSettings("lmstudio:studio", cfg).askEffort, "medium");
+  /** @type {any[]} */ const seen = [];
+  const mk = (/** @type {string} */ n) => stub(n, { ask: async (/** @type {any} */ req) => { seen.push(req); return { isError: false, text: "x" }; } });
+  const sel = makeRegistry(/** @type {any} */ ([mk("ollama"), mk("lmstudio")])).selectForConsensus({ config: cfg, expert: "" });
+  for (const p of sel.providers) await p.ask({ prompt: "p" });
+  assert.deepEqual(seen.map((q) => [q.reasoningEffort, q.temperature, q.maxTokens]), [[undefined, undefined, undefined], ["medium", undefined, undefined]]);
 });
 
 test("BR6: doctor says a disabled Codex CLI leaves GPT model records on other providers alone", async () => {

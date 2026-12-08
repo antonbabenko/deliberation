@@ -214,7 +214,7 @@ on-demand throughput need an inference profile ID instead (the model ID with a `
 Values every Bedrock record should share go in `providers.bedrock.defaults`:
 `reasoningEffort`, `consensusReasoningEffort`, `temperature`, `maxTokens` and `timeout`. A
 record's own field still wins, and so does a value passed in the call. There is no `preset`
-(that is an OpenRouter feature):
+(that is an OpenRouter feature). Like `region`, the block is read at server startup:
 
 ```json
 "providers": {

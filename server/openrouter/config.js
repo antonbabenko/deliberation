@@ -837,6 +837,7 @@ function isCustomApiBase(apiBase) {
 }
 
 module.exports = {
+  AWS_REGION_RE,
   validateConfig, makeConfigReader, resolveSessions, resolveDashboard, EXPERT_KEYS, RESERVED_ALIAS,
   DEFAULT_API_BASE, DEFAULT_API_KEY_ENV, BUILTIN_OPENROUTER_MODELS, isCustomApiBase,
 };

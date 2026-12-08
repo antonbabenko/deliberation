@@ -1130,11 +1130,11 @@ are not globalized):
 | Field | Type | Default | Notes |
 |-------|------|---------|-------|
 | `enabled` | boolean | `true` | Whether Bedrock participates |
-| `apiBase` | string | `https://bedrock-runtime.<region>.amazonaws.com/openai/v1` | Region from `region`, then `AWS_REGION`, then `AWS_DEFAULT_REGION`, then `us-east-1`. Wins over `region`. Read once at startup |
+| `apiBase` | string | `https://bedrock-runtime.<region>.amazonaws.com/openai/v1` | Region from `region`, then `AWS_REGION`, then `AWS_DEFAULT_REGION`, then `us-east-1`; a source that is not a region code is skipped. Wins over `region`. Read once at startup |
 | `region` | string | absent | AWS region code of the default endpoint, e.g. `eu-west-1`. Beats `AWS_REGION` and `AWS_DEFAULT_REGION`. A value that is not a region code is dropped with a warning, because it becomes part of the endpoint host. Read once at startup |
 | `apiKeyEnv` | string | `AWS_BEARER_TOKEN_BEDROCK` | Env var holding the Bedrock API key, sent as a Bearer token |
 | `timeout` | number (ms) | from `defaults.timeout`, then `providers.defaults.timeout` | Per-call wall-time ceiling in ms |
-| `defaults` | object | absent | Per-call defaults for every bedrock record: `reasoningEffort`, `consensusReasoningEffort`, `temperature`, `maxTokens`, `timeout`. A record's own field or a caller's value wins. No `preset`, and `providers.defaults` efforts are not inherited. A bad value is dropped with a warning |
+| `defaults` | object | absent | Per-call defaults for every bedrock record: `reasoningEffort`, `consensusReasoningEffort`, `temperature`, `maxTokens`, `timeout`. A record's own field or a caller's value wins. No `preset`, and `providers.defaults` efforts are not inherited. A bad value is dropped with a warning. Read at startup, like the rest of the block except `enabled` |
 
 Bedrock rejects OpenRouter's `reasoning: { effort }` object, so this provider sends the flat
 `reasoning_effort` field, as the Gemini API path does. Other values pass through unchanged, so

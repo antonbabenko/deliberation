@@ -648,11 +648,11 @@
         "timeout": {
           "type": "integer",
           "minimum": 1,
-          "description": "Per-call wall-time ceiling in ms. Falls back to providers.defaults.timeout."
+          "description": "Per-call wall-time ceiling in ms. Falls back to providers.bedrock.defaults.timeout, then providers.defaults.timeout."
         },
         "defaults": {
           "type": "object",
-          "description": "Per-call defaults for every bedrock model record unless the record or the call sets the value. Unlike providers.openrouter.defaults there is no preset, and providers.defaults efforts are not inherited.",
+          "description": "Per-call defaults for every bedrock model record unless the record or the call sets the value. Unlike providers.openrouter.defaults there is no preset, and providers.defaults efforts are not inherited. Like the rest of the providers block (except enabled), it is read at server start, so a change needs a restart.",
           "additionalProperties": false,
           "properties": {
             "reasoningEffort": {
