@@ -132,7 +132,7 @@ Analyst, Researcher, Debugger, Writing Editor.
 ## Step 4: Offer a live ping
 
 Ask with `AskUserQuestion` (own turn): "Ping every configured model now to check keys, model
-IDs and timeouts? One short billed call per model (/deliberation:ping-models)." Options: "Yes,
+IDs and timeouts? One short billed call per model, plus one retry on a transient error (/deliberation:ping-models)." Options: "Yes,
 ping them (Recommended)" / "No, skip".
 
 **If yes**, call `mcp__deliberation__ping-models({})` and render the result exactly as

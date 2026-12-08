@@ -53,8 +53,16 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
   }
 
   const results = await Promise.all(targets.map(async ({ p, context }) => {
-    const settings = (p.resolveSettings && p.resolveSettings({ prompt: "", context })) || {};
-    const r = await askOne(p, { prompt: PING_PROMPT, context }, { logger, tool: "ping-models", startedAt });
+    /** @type {any} */ let settings = {};
+    /** @type {any} */ let r;
+    const t0 = Date.now();
+    // One target that throws must not cost the user the other rows.
+    try {
+      settings = (p.resolveSettings && p.resolveSettings({ prompt: "", context })) || {};
+      r = await askOne(p, { prompt: PING_PROMPT, context }, { logger, tool: "ping-models", startedAt });
+    } catch (e) {
+      r = { isError: true, errorKind: "unknown", message: String((e && /** @type {any} */ (e).message) || e), ms: Date.now() - t0 };
+    }
     const reply = typeof r.text === "string" ? r.text.trim() : "";
     return {
       name: p.name,

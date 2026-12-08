@@ -66,7 +66,7 @@ finding in order, verbatim; do not drop, merge or reword them.
 
 Doctor only checks what is on disk; it cannot tell whether a key works, a model ID exists or a
 timeout is long enough. Ask with `AskUserQuestion` (own turn): "Ping every configured model
-now? One short billed call per model (/deliberation:ping-models)." Options: "Yes, ping them
+now? One short billed call per model, plus one retry on a transient error (/deliberation:ping-models)." Options: "Yes, ping them
 (Recommended)" / "No, skip".
 
 **If yes**, call `mcp__deliberation__ping-models({})` and render the result exactly as
