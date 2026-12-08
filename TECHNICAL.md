@@ -656,7 +656,7 @@ command adds one shell step: it prints the session dir the shell resolves and pa
 | `config` | reads the config path, `JSON.parse`, then `validateConfig` (the runtime validator `config.schema.json` is tested against); unknown top-level keys are compared with the schema's `properties`; `consensusWarnings` and `invalidModels` | `warn` missing file, `fail` unreadable / bad JSON / rejected, `warn` per unknown key or warning |
 | `sessions.persist`, `debug.enabled` | resolved config | `warn` when off (Lens B / Lens A of `analyze`) |
 | `host-cap` | `MCP_TOOL_TIMEOUT` in the server env | `warn` below 600000 or not a number |
-| `provider:codex` / `gemini` / `grok` / `openrouter` | the same stat-only `health()` probes `panel` uses; codex adds `codex --version` and its credential source (`CODEX_ACCESS_TOKEN`, `auth.json`, `CODEX_API_KEY`) | `warn` unavailable or no codex login, `info` disabled in config |
+| `provider:codex` / `gemini` / `grok` / `openrouter` | the same stat-only `health()` probes `panel` uses; codex adds `codex --version` and its credential source (`CODEX_ACCESS_TOKEN`, `auth.json`, `CODEX_API_KEY`) | `warn` unavailable or no codex login, `info` disabled in config (for codex, the message says that GPT model records on other providers, such as Bedrock, still run) |
 | `gemini-agy-terms` | Gemini enabled, its provider is the Antigravity CLI (`transport: "agy"`) and agy is on PATH | `warn` with the section 6 terms quote; prefer a Gemini API key |
 | `provider:ollama` / `lmstudio` | model records with that provider | `info`; endpoints are not probed |
 | `provider:bedrock` | model records with that provider, and `AWS_BEARER_TOKEN_BEDROCK` (or `apiKeyEnv`) | `ok` key set, `warn` key unset; the endpoint is not probed |
@@ -1130,9 +1130,11 @@ are not globalized):
 | Field | Type | Default | Notes |
 |-------|------|---------|-------|
 | `enabled` | boolean | `true` | Whether Bedrock participates |
-| `apiBase` | string | `https://bedrock-runtime.<AWS_REGION>.amazonaws.com/openai/v1` | Region from `AWS_REGION`, then `AWS_DEFAULT_REGION`, then `us-east-1`. Read once at startup |
+| `apiBase` | string | `https://bedrock-runtime.<region>.amazonaws.com/openai/v1` | Region from `region`, then `AWS_REGION`, then `AWS_DEFAULT_REGION`, then `us-east-1`. Wins over `region`. Read once at startup |
+| `region` | string | absent | AWS region code of the default endpoint, e.g. `eu-west-1`. Beats `AWS_REGION` and `AWS_DEFAULT_REGION`. A value that is not a region code is dropped with a warning, because it becomes part of the endpoint host. Read once at startup |
 | `apiKeyEnv` | string | `AWS_BEARER_TOKEN_BEDROCK` | Env var holding the Bedrock API key, sent as a Bearer token |
-| `timeout` | number (ms) | from `providers.defaults.timeout` | Per-call wall-time ceiling in ms |
+| `timeout` | number (ms) | from `defaults.timeout`, then `providers.defaults.timeout` | Per-call wall-time ceiling in ms |
+| `defaults` | object | absent | Per-call defaults for every bedrock record: `reasoningEffort`, `consensusReasoningEffort`, `temperature`, `maxTokens`, `timeout`. A record's own field or a caller's value wins. No `preset`, and `providers.defaults` efforts are not inherited. A bad value is dropped with a warning |
 
 Bedrock rejects OpenRouter's `reasoning: { effort }` object, so this provider sends the flat
 `reasoning_effort` field, as the Gemini API path does. Other values pass through unchanged, so
@@ -1293,8 +1295,9 @@ resolved record and on `defaults`. `temperature` and `timeout` pass through unch
 `{ model: <id> }` arbiter path apply a record's per-model `reasoningEffort`, `temperature`,
 `maxTokens` and `timeout` (forwarded with arg-wins precedence by `pinAlias` in
 `core/registry.js`). The `providers.openrouter.defaults` block (preset, efforts, temperature)
-and a caller's `preset` apply to `provider: "openrouter"` records only; an Ollama, LM Studio or
-Bedrock record uses its own fields. A record's per-model `apiBase` applies only on the
+and a caller's `preset` apply to `provider: "openrouter"` records only. A Bedrock record falls
+back to `providers.bedrock.defaults` (efforts, temperature, `maxTokens`) for any field it does not
+set; an Ollama or LM Studio record uses its own fields. A record's per-model `apiBase` applies only on the
 standalone `/ask-openrouter` bridge path, because the unified server's OpenRouter provider
 fixes `apiBase` / `apiKeyEnv` at construction. When that `apiBase` is not OpenRouter itself (a
 keyless vLLM, say), the provider counts as healthy without `OPENROUTER_API_KEY`. That is a pre-existing limitation, not a goal

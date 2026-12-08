@@ -2025,6 +2025,18 @@ function bedrockBridge(bridge) {
 }
 
 /**
+ * Bedrock's OpenAI-compatible endpoint: providers.bedrock.apiBase, else the bedrock-runtime
+ * host in providers.bedrock.region, then AWS_REGION, then AWS_DEFAULT_REGION, then us-east-1.
+ * @param {{apiBase?: string, region?: string}|undefined} block  resolved providers.bedrock
+ * @param {Record<string, string|undefined>} env
+ */
+function bedrockApiBase(block, env) {
+  if (block && block.apiBase) return block.apiBase;
+  const region = (block && block.region) || env.AWS_REGION || env.AWS_DEFAULT_REGION || "us-east-1";
+  return `https://bedrock-runtime.${region}.amazonaws.com/openai/v1`;
+}
+
+/**
  * The composition root: config reader, the four providers wired to their bridges, and the
  * session store dir. Shared by the stdio server and the dashboard's health endpoint.
  * @param {{getServer?: () => any}} [opts]  getServer returns the built MCP server (for codex login dialogs), or null
@@ -2153,7 +2165,7 @@ function makeRuntime({ getServer = () => null } = {}) {
     // Bedrock's OpenAI-compatible endpoint rejects OpenRouter's `reasoning` object.
     makeOpenAICompatibleProvider({
       name: "bedrock",
-      apiBase: (initialProviders.bedrock && initialProviders.bedrock.apiBase) || `https://bedrock-runtime.${process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || "us-east-1"}.amazonaws.com/openai/v1`,
+      apiBase: bedrockApiBase(initialProviders.bedrock, process.env),
       apiKeyEnv: (initialProviders.bedrock && initialProviders.bedrock.apiKeyEnv) || "AWS_BEARER_TOKEN_BEDROCK",
       reasoningParam: "reasoning_effort",
       resolveModel: (req) => req.model || "",
@@ -2196,7 +2208,7 @@ function startStdio() {
   }
 }
 
-module.exports = { buildServer, toolList, makeLineReader, makeRuntime, probeHealth, bedrockBridge };
+module.exports = { buildServer, toolList, makeLineReader, makeRuntime, probeHealth, bedrockBridge, bedrockApiBase };
 
 // After module.exports: the dashboard requires this module back, and must see its exports.
 // That circular require makes esbuild wrap this entry in the npm bundle, where `module` is the
