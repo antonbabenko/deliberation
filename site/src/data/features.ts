@@ -92,7 +92,7 @@ ${tbl('Consensus settings, under the consensus key', ['Key', 'Default', 'What it
     {
       id: 'providers',
       title: 'Providers and models',
-      brief: 'GPT, Gemini, Grok, OpenRouter and local models. Any subset works; one OpenRouter key gives a three-vendor panel.',
+      brief: 'GPT, Gemini, Grok, OpenRouter, Amazon Bedrock and local models. Any subset works; one OpenRouter key gives a three-vendor panel.',
       html: `
 <p>You need at least one provider. Any subset works. Every provider advises; only Gemini can also implement, through the Antigravity CLI in the Claude Code plugin.</p>
 ${tbl('Providers', ['Provider', 'How it connects', 'You need'], providers)}
@@ -191,7 +191,7 @@ ${tbl('What is on or off before you change anything', ['Setting', 'Default', 'Me
   [c('debug.enabled'), 'off', 'No latency and token log.'],
   [c('dashboard.enabled'), onOff('dashboard.enabled'), 'No run journal, no local page.'],
   [c('dashboard.capture'), d('dashboard.capture'), 'With the dashboard on, prompts and responses are still not journaled.'],
-  [c('orientation.enabled'), onOff('orientation.enabled'), `Up to ${raw('orientation.maxFiles')} repo files and ${raw('orientation.maxBytes')} bytes (one of ${c('AGENTS.md')} or ${c('CLAUDE.md')}, manifests, ${c('README.md')}) are added to requests for Grok and OpenRouter, which cannot read your files. Set it to ${c('false')} to stop this.`],
+  [c('orientation.enabled'), onOff('orientation.enabled'), `Up to ${raw('orientation.maxFiles')} repo files and ${raw('orientation.maxBytes')} bytes (one of ${c('AGENTS.md')} or ${c('CLAUDE.md')}, manifests, ${c('README.md')}) are added to requests for the providers that cannot read your files: Grok, OpenRouter, Bedrock, Ollama, LM Studio and Gemini on an API key. Set it to ${c('false')} to stop this.`],
 ])}
 <p>Each vendor's own terms apply to what it receives. The ${c('codex')} and ${c('agy')} CLIs run in the current directory and can read files there.</p>`,
     },
@@ -203,7 +203,7 @@ ${tbl('What is on or off before you change anything', ['Setting', 'Default', 'Me
 <p>One JSON file: ${c('~/.config/deliberation/config.json')} (Windows: ${c('%APPDATA%\\deliberation\\config.json')}). ${c('DELIBERATION_CONFIG')} overrides the path. Most keys hot-reload; timeouts and model pins are read once at server start.</p>
 ${tbl('Top-level sections', ['Section', 'Holds'], [
   [c('providers'), 'Connection settings per provider: enabled, key variable, endpoint, model, reasoning effort, timeout.'],
-  [c('models'), 'Named model records for OpenRouter, Ollama and LM Studio, with their fan-out and consensus eligibility.'],
+  [c('models'), 'Named model records for OpenRouter, Amazon Bedrock, Ollama and LM Studio, with their fan-out and consensus eligibility.'],
   [c('routing'), 'Fan-out cap and the timeout policy for parallel calls.'],
   [c('consensus'), 'Arbiter, round cap, quorum, blind vote, wall-time budget.'],
   [c('sessions'), 'Run history on disk.'],

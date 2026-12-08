@@ -95,7 +95,7 @@ export const pages: PageDef[] = [
     slug: 'providers',
     source: 'SETUP.md',
     title: 'Providers and configuration',
-    description: 'Configure GPT, Gemini, Grok, OpenRouter and local providers, sessions and the dashboard.',
+    description: 'Configure GPT, Gemini, Grok, OpenRouter, Amazon Bedrock and local providers, sessions and the dashboard.',
     nav: 'Providers',
     group: 'Docs',
   },
