@@ -191,7 +191,7 @@ ${tbl('What is on or off before you change anything', ['Setting', 'Default', 'Me
   [c('debug.enabled'), 'off', 'No latency and token log.'],
   [c('dashboard.enabled'), onOff('dashboard.enabled'), 'No run journal, no local page.'],
   [c('dashboard.capture'), d('dashboard.capture'), 'With the dashboard on, prompts and responses are still not journaled.'],
-  [c('orientation.enabled'), onOff('orientation.enabled'), `Up to ${raw('orientation.maxFiles')} repo files and ${raw('orientation.maxBytes')} bytes (one of ${c('AGENTS.md')} or ${c('CLAUDE.md')}, manifests, ${c('README.md')}) are added to requests for the providers that cannot read your files: Grok, OpenRouter, Bedrock, Ollama, LM Studio and Gemini on an API key. Set it to ${c('false')} to stop this.`],
+  [c('orientation.enabled'), onOff('orientation.enabled'), `Up to ${raw('orientation.maxFiles')} repo files and ${raw('orientation.maxBytes')} bytes (one of ${c('AGENTS.md')} or ${c('CLAUDE.md')}, manifests, ${c('README.md')}) are added to requests for the providers that cannot read your files: Grok, OpenRouter, Bedrock, Ollama, LM Studio and Gemini on an API key. Set it to ${c('false')} to stop this. Files you pass to ${c('/consensus')} for review go to the same providers either way.`],
 ])}
 <p>Each vendor's own terms apply to what it receives. The ${c('codex')} and ${c('agy')} CLIs run in the current directory and can read files there.</p>`,
     },
