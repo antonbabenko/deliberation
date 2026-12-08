@@ -1,0 +1,96 @@
+"use strict";
+// The `ping-models` tool: one tiny real call to every model in ask-all or consensus.
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { buildServer } = require("../server/mcp/index.js");
+const { validateConfig } = require("../server/openrouter/config.js");
+const { PING_PROMPT } = require("../server/mcp/ping.js");
+
+/**
+ * @param {string} name
+ * @param {any[]} calls
+ * @param {{health?: any, answer?: (req: any) => any}} [opts]
+ */
+function fake(name, calls, opts = {}) {
+  return {
+    name,
+    capabilities: { canImplement: false, fileUpload: false, multiTurn: false },
+    async health() { return opts.health || { ok: true }; },
+    async ask(/** @type {any} */ req) {
+      calls.push({ name, req });
+      if (opts.answer) return { provider: name, ms: 5, ...opts.answer(req) };
+      return { provider: name, model: req.model || `${name}-model`, isError: false, text: "pong", ms: 5, reasoningEffort: req.reasoningEffort ?? null, usage: { promptTokens: 12, completionTokens: 3 } };
+    },
+  };
+}
+
+/** @param {any} srv */
+async function ping(srv) {
+  const res = await srv.handle({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ping-models", arguments: {} } });
+  return JSON.parse(res.result.content[0].text);
+}
+
+const RAW = {
+  version: 1,
+  routing: { maxFanout: 1 },
+  providers: { codex: { enabled: false }, gemini: { enabled: false }, openrouter: { enabled: true }, bedrock: { timeout: 7000, defaults: { reasoningEffort: "high", maxTokens: 8192 } } },
+  models: {
+    a: { provider: "openrouter", model: "x/a" },
+    b: { provider: "openrouter", model: "x/b", experts: ["architect"] },
+    c: { provider: "bedrock", model: "global.c", askAll: false, consensus: true },
+    off: { provider: "openrouter", model: "x/off", askAll: false, consensus: false },
+  },
+};
+
+test("PM1: ping-models is listed and marked as calling external providers", async () => {
+  const srv = buildServer({ providers: [], getConfig: () => ({}) });
+  const res = await srv.handle({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+  const tool = res.result.tools.find((/** @type {any} */ t) => t.name === "ping-models");
+  assert.ok(tool);
+  assert.equal(tool.annotations.openWorldHint, true);
+  assert.equal(tool.annotations.readOnlyHint, true);
+});
+
+test("PM2: every ask-all or consensus model is pinged with its own settings, past the fan-out cap and experts filter", async () => {
+  /** @type {any[]} */ const calls = [];
+  const cfg = validateConfig(RAW, { OPENROUTER_API_KEY: "k" }).resolved;
+  const srv = buildServer({ providers: [fake("grok", calls), fake("openrouter", calls), fake("bedrock", calls)], getConfig: () => cfg });
+  const out = await ping(srv);
+  assert.deepEqual(out.results.map((/** @type {any} */ r) => r.name).sort(), ["bedrock:c", "grok", "openrouter:a", "openrouter:b"]);
+  assert.ok(calls.every((c) => c.req.prompt.includes(PING_PROMPT)));
+  const c = out.results.find((/** @type {any} */ r) => r.name === "bedrock:c");
+  assert.deepEqual([c.context, c.model, c.reasoningEffort, c.timeoutMs, c.maxTokens, c.ok, c.tokensIn, c.tokensOut, c.pong], ["consensus", "global.c", "high", 7000, 8192, true, 12, 3, true]);
+  assert.equal(out.results.find((/** @type {any} */ r) => r.name === "openrouter:a").context, "ask");
+  assert.deepEqual(out.summary, { ok: 4, failed: 0, unavailable: 0 });
+});
+
+test("PM3: errors, unhealthy providers and a codex with no login are reported; the login is never started", async () => {
+  /** @type {any[]} */ const calls = [];
+  const cfg = validateConfig({ ...RAW, providers: { ...RAW.providers, codex: { enabled: true } } }, { OPENROUTER_API_KEY: "k" }).resolved;
+  const srv = buildServer({
+    providers: [
+      fake("codex", calls, { health: { ok: true, needsLogin: true } }),
+      fake("grok", calls, { answer: () => ({ model: "grok-4.6", isError: true, errorKind: "auth", retryable: false, message: "401 ".repeat(200) }) }),
+      fake("openrouter", calls),
+      fake("bedrock", calls, { health: { ok: false, reason: "AWS_BEARER_TOKEN_BEDROCK unset" } }),
+    ],
+    getConfig: () => cfg,
+  });
+  const out = await ping(srv);
+  assert.equal(calls.some((c) => c.name === "codex"), false, "codex not called");
+  assert.deepEqual(out.unavailable.map((/** @type {any} */ u) => u.name).sort(), ["bedrock:c", "codex"]);
+  assert.match(out.unavailable.find((/** @type {any} */ u) => u.name === "codex").fix, /codex-login/);
+  const g = out.results.find((/** @type {any} */ r) => r.name === "grok");
+  assert.deepEqual([g.ok, g.errorKind, g.message.length <= 300, g.tokensIn], [false, "auth", true, null]);
+  assert.deepEqual(out.summary, { ok: 2, failed: 1, unavailable: 2 });
+});
+
+test("PM4: pings skip the result cache, and a reply other than pong is flagged", async () => {
+  /** @type {any[]} */ const calls = [];
+  const cfg = validateConfig({ version: 1, providers: { codex: { enabled: false }, gemini: { enabled: false } } }, {}).resolved;
+  const srv = buildServer({ providers: [fake("grok", calls, { answer: () => ({ model: "grok-4.6", isError: false, text: "Pong, sure!" }) })], getConfig: () => cfg });
+  const first = await ping(srv);
+  await ping(srv);
+  assert.equal(calls.length, 2);
+  assert.deepEqual([first.results[0].reply, first.results[0].pong], ["Pong, sure!", false]);
+});

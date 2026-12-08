@@ -1,7 +1,7 @@
 ---
 name: doctor
 description: Check Deliberation's health - config, provider CLIs, sessions/debug, and path drift - and suggest fixes. Read-only; never changes anything.
-allowed-tools: Bash, Read, mcp__deliberation__doctor
+allowed-tools: Bash, Read, AskUserQuestion, mcp__deliberation__doctor, mcp__deliberation__ping-models
 timeout: 60000
 ---
 
@@ -62,10 +62,21 @@ finding in order, verbatim; do not drop, merge or reword them.
 - Offer (do NOT run): "Want me to check for a newer Deliberation release?" If the user
   says yes, `/plugin marketplace update antonbabenko` then `/reload-plugins` - their call.
 
+## Step 4: Offer a live ping
+
+Doctor only checks what is on disk; it cannot tell whether a key works, a model ID exists or a
+timeout is long enough. Ask with `AskUserQuestion` (own turn): "Ping every configured model
+now? One short billed call per model (/deliberation:ping-models)." Options: "Yes, ping them
+(Recommended)" / "No, skip".
+
+**If yes**, call `mcp__deliberation__ping-models({})` and render the result exactly as
+`commands/ping-models.md` Step 2 says. **If no**, finish.
+
 ## Rules
 
 - **Read-only.** Never write config, never register/unregister MCP, never delete. Diagnose
-  and suggest; the user runs the fix.
+  and suggest; the user runs the fix. The Step 4 ping is the only provider call, and only after
+  the user says yes.
 - **Never trigger an interactive login.** Check CLI presence and key env vars; do not run a
   command that could open a browser auth flow. Real auth is confirmed by an actual `/ask-*` call.
 - **No secrets.** Report keys as set / unset, never their values.

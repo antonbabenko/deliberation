@@ -1,0 +1,81 @@
+"use strict";
+// `ping-models`: one tiny call to every model that takes part in ask-all or consensus, so a
+// user can check config, credentials, timeouts and token counts before a real run. Each call
+// uses the model's configured settings (model, effort, timeout, maxTokens) and skips the cache.
+
+const { pinAlias } = require("../../core/registry.js");
+
+const PING_PROMPT = "This is a connectivity check. Reply with exactly one word: pong";
+const MAX_MESSAGE_CHARS = 300;
+const MAX_REPLY_CHARS = 80;
+
+/** @typedef {import("../../core/types.js").Provider} Provider */
+
+/**
+ * @param {Object} deps
+ * @param {any} deps.registry  makeRegistry() result
+ * @param {Provider[]} deps.providers  the registered base providers
+ * @param {any} deps.config  the dispatch config (resolved)
+ * @param {(providers: Provider[]) => Promise<{unhealthy: Map<string,string>, needsLogin: Set<string>}>} deps.probeHealth
+ * @param {(p: Provider, req: any, opts: any) => Promise<any>} deps.askOne
+ * @param {any} [deps.logger]
+ * @param {number} [deps.startedAt]
+ */
+async function runPing({ registry, providers, config, probeHealth, askOne, logger, startedAt }) {
+  const { unhealthy, needsLogin } = await probeHealth(providers);
+  const or = (config && config.openrouter) || {};
+  /** @type {{name: string, reason: string, fix?: string}[]} */
+  const unavailable = [];
+  /** @type {{p: Provider, context: "ask"|"consensus"}[]} */
+  const targets = [];
+
+  // Built-ins (codex, gemini, grok): the registry's own enabled + health filter, no records.
+  const builtins = registry.selectForConsensus({ config: { ...config, openrouter: { ...or, models: [] } }, expert: "", unhealthy });
+  unavailable.push(...builtins.unavailable);
+  for (const p of builtins.providers) {
+    // A ping must never start a device login: report it instead.
+    if (needsLogin.has(p.name)) unavailable.push({ name: p.name, reason: "no login yet", fix: "run the codex-login tool (or /deliberation:codex-login), then ping again" });
+    else targets.push({ p, context: "ask" });
+  }
+
+  // Every record with askAll or consensus on, whatever its experts list and the fan-out cap.
+  const byName = new Map(providers.map((p) => [p.name, p]));
+  for (const m of or.models || []) {
+    if (m.askAll === false && m.consensus !== true) continue;
+    const prov = m.provider || "openrouter";
+    const name = `${prov}:${m.alias}`;
+    const base = byName.get(prov);
+    if (!base) { unavailable.push({ name, reason: `provider "${prov}" is not registered` }); continue; }
+    const reason = unhealthy.get(prov);
+    if (reason) { unavailable.push({ name, reason }); continue; }
+    targets.push({ p: pinAlias(base, m, prov === "openrouter" ? or.defaults : undefined, config), context: m.askAll === false ? "consensus" : "ask" });
+  }
+
+  const results = await Promise.all(targets.map(async ({ p, context }) => {
+    const settings = (p.resolveSettings && p.resolveSettings({ prompt: "", context })) || {};
+    const r = await askOne(p, { prompt: PING_PROMPT, context }, { logger, tool: "ping-models", startedAt });
+    const reply = typeof r.text === "string" ? r.text.trim() : "";
+    return {
+      name: p.name,
+      context,
+      model: r.model || settings.model || null,
+      reasoningEffort: r.reasoningEffort ?? null,
+      timeoutMs: typeof settings.timeoutMs === "number" ? settings.timeoutMs : null,
+      maxTokens: typeof settings.maxTokens === "number" ? settings.maxTokens : null,
+      ms: r.ms,
+      ok: !r.isError,
+      ...(r.isError ? { errorKind: r.errorKind, message: String(r.message || "").slice(0, MAX_MESSAGE_CHARS) } : {}),
+      tokensIn: r.usage && typeof r.usage.promptTokens === "number" ? r.usage.promptTokens : null,
+      tokensOut: r.usage && typeof r.usage.completionTokens === "number" ? r.usage.completionTokens : null,
+      ...(r.isError ? {} : { reply: reply.slice(0, MAX_REPLY_CHARS), pong: /^pong\W*$/i.test(reply) }),
+    };
+  }));
+
+  return {
+    results,
+    unavailable,
+    summary: { ok: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length, unavailable: unavailable.length },
+  };
+}
+
+module.exports = { runPing, PING_PROMPT };

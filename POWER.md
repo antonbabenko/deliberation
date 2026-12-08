@@ -143,6 +143,15 @@ Fan-out and single-provider:
   `shellSessionsDir` (the dir your shell resolves) to get a path-drift finding. Stat and env
   probes plus `codex --version` only: no provider API calls, no login, writes nothing. Call
   it first when a provider is missing from `panel` or `analyze` comes back empty.
+- `ping-models` - one short real call ("reply pong") to every model in `ask-all` or
+  `consensus`: the enabled built-ins and every model record with `askAll` or `consensus` on,
+  ignoring `routing.maxFanout` and `experts`. Each call uses the model's configured model,
+  effort, timeout and `maxTokens` and skips the cache, so it shows a dead key, missing model
+  access, a wrong model ID, a too-small `maxTokens` or a too-short timeout. Returns
+  `{ results[], unavailable[], summary }`; each result has `name`, `model`, `reasoningEffort`,
+  `timeoutMs`, `maxTokens`, `ms`, `ok`, `errorKind`/`message` on failure, `tokensIn` /
+  `tokensOut` and `reply`/`pong` on success. A CLI with no login is listed as unavailable and
+  never logged in. Billed: one call per model.
 
 Every result carries `provider`, `model`, `text`, `ms` (wall time), and the effective
 `reasoningEffort` (real value for HTTP providers; `null` for the Codex CLI and Gemini on

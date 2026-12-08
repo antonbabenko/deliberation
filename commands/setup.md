@@ -1,7 +1,7 @@
 ---
 name: setup
 description: Configure Deliberation with Codex (GPT), Gemini, Grok, and OpenRouter MCP servers
-allowed-tools: Bash, Read, AskUserQuestion
+allowed-tools: Bash, Read, AskUserQuestion, mcp__deliberation__ping-models
 timeout: 60000
 ---
 
@@ -129,7 +129,17 @@ Gemini to...", "Ask Grok to..."), each able to advise (read-only) or implement (
 OpenRouter advisory-only): Architect, Plan Reviewer, Scope Analyst, Code Reviewer, Security
 Analyst, Researcher, Debugger, Writing Editor.
 
-## Step 4: Ask about starring
+## Step 4: Offer a live ping
+
+Ask with `AskUserQuestion` (own turn): "Ping every configured model now to check keys, model
+IDs and timeouts? One short billed call per model (/deliberation:ping-models)." Options: "Yes,
+ping them (Recommended)" / "No, skip".
+
+**If yes**, call `mcp__deliberation__ping-models({})` and render the result exactly as
+`commands/ping-models.md` Step 2 says. If the tool is not there yet (the server has not
+restarted since setup), say to restart and run `/deliberation:ping-models`. **If no**, go on.
+
+## Step 5: Ask about starring
 
 Ask with `AskUserQuestion` (own turn): would the user like to star the Deliberation repo to support
 the project? Options: "Yes, star the repo" / "No thanks".

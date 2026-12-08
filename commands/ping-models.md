@@ -1,0 +1,72 @@
+---
+name: ping-models
+description: Send one tiny real call to every model in ask-all or consensus and report config, auth, timeouts and tokens in/out. Costs one short call per model.
+allowed-tools: mcp__deliberation__ping-models
+timeout: 1860000
+---
+
+# Ping models
+
+Checks that every model Deliberation would ask actually answers. `/deliberation:doctor` only
+looks at the config, keys and CLIs on disk; this sends each model one short prompt ("reply
+pong") with its configured model, reasoning effort, timeout and `maxTokens`, so a wrong model
+ID, a dead key, missing model access, a too-small `maxTokens` or a too-short timeout shows up
+here instead of in the middle of a review.
+
+Who gets pinged: the enabled built-ins (GPT, Gemini, Grok) and every model record with
+`askAll` or `consensus` on, ignoring `routing.maxFanout` and `experts`. A CLI with no login yet
+is listed as unavailable; the ping never starts a login.
+
+Each call is billed like any other request. A model with a high reasoning effort can spend
+hundreds of output tokens even on "pong".
+
+## Step 1: One call
+
+Print exactly one line, then call the tool:
+
+`Pinging every configured model (slowest model sets the wait)...`
+
+```
+mcp__deliberation__ping-models({})
+```
+
+If the call fails or returns nothing, the unified `deliberation` server is not reachable:
+print `[FAIL] MCP server not responding; fix: restart the host, or /deliberation:setup` and stop.
+
+## Step 2: Report
+
+The result is `{ results[], unavailable[], summary }`. Render one table, one row per entry in
+`results`, in the order returned:
+
+| Model | Status | Time / timeout | Tokens in / out | Effort | maxTokens |
+|-------|--------|----------------|-----------------|--------|-----------|
+
+- **Model**: `name`, then `model` in parentheses. Add `(consensus)` when `context` is `consensus`.
+- **Status**: `OK` when `ok` and `pong`; `OK (reply: "<reply>")` when `ok` but not `pong`;
+  `FAIL <errorKind>` otherwise.
+- **Time / timeout**: `ms` and `timeoutMs`, both in seconds with one decimal (`4.2s / 600.0s`).
+  `-` for a missing value.
+- **Tokens in / out**: `tokensIn / tokensOut`; `-` when `null` (CLI providers do not report
+  usage).
+- **Effort**, **maxTokens**: `reasoningEffort` and `maxTokens`, `-` when `null`.
+
+Under the table, for each failed row, one line: `<name>: <message>` and a fix from this list
+when one applies:
+
+- `auth`: the key or login is wrong, expired or has no access to that model (for Bedrock, enable
+  model access in the account and region, or check the inference profile ID).
+- `timeout`: raise `providers.<name>.timeout` or the record's `timeout`.
+- `parse` naming `finish_reason: length`: raise the record's `maxTokens` (or
+  `providers.bedrock.defaults.maxTokens`) or lower its reasoning effort.
+- `rate-limit`: the provider's quota; wait for its reset.
+
+Then one line per `unavailable` entry: `<name>: unavailable - <reason>`, with its `fix` when
+present.
+
+End with one summary line from `summary`: `N answered, M failed, K unavailable`.
+
+## Rules
+
+- **Read the result, do not guess.** Report only what the tool returned; never retry on your own.
+- **No secrets.** Never print a key or token value.
+- **Config changes are the user's.** Suggest fixes; do not edit the config.

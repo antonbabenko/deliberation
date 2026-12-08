@@ -666,7 +666,30 @@ command adds one shell step: it prints the session dir the shell resolves and pa
 | `registrations` | plugin installs only: `~/.claude.json` user-scope `deliberation*` entries | `warn` when they shadow the plugin manifest |
 
 The tool never starts a login, never writes and makes no network call; key values are never
-returned, only set/unset. A bad config is a finding, not an error.
+returned, only set/unset. A bad config is a finding, not an error. `/deliberation:doctor` and
+`/deliberation:setup` end by offering a live ping.
+
+### `ping-models` (live check of every model)
+
+`server/mcp/ping.js` sends one short prompt ("reply with exactly one word: pong") to every
+model that takes part in `ask-all` or `consensus`: the enabled built-ins and every model record
+with `askAll` or `consensus` on. Unlike `panel`, it ignores `routing.maxFanout` and the
+records' `experts` lists, so every configured model is checked. Each call goes through the
+normal `askOne` path with the model's own settings (model, reasoning effort, timeout,
+`maxTokens`; a consensus-only record is pinged in the consensus context) and skips the result
+cache. Transient errors get the usual single retry.
+
+A provider whose health probe fails is listed in `unavailable` with the reason; a CLI with no
+login yet (codex) is listed there too, with the `codex-login` fix, and is never called, so a
+ping never starts a login.
+
+Each row of `results` has `name`, `context`, `model`, `reasoningEffort`, `timeoutMs`,
+`maxTokens`, `ms`, `ok`, `errorKind` and `message` (cut to 300 characters) on failure,
+`tokensIn` / `tokensOut` (`null` for CLI providers, which report no usage), and `reply` (cut to
+80 characters) plus `pong` (the reply was exactly "pong") on success. `summary` counts answered,
+failed and unavailable models. Every call is billed; a model with a high reasoning effort can
+spend hundreds of output tokens on the reply. Nothing is journaled or persisted; with
+`debug.enabled` each call is logged like any other.
 
 ### `analyze` (run analytics + tuning advice)
 
