@@ -148,7 +148,8 @@ Fan-out and single-provider:
   `{ results[], unavailable[], summary }`; each result has `name`, `model`, `reasoningEffort`,
   `timeoutMs`, `maxTokens`, `ms`, `ok`, `errorKind`/`message` on failure, `tokensIn` /
   `tokensOut` and `reply`/`pong` on success. A CLI with no login is listed as unavailable and
-  never logged in. Billed: one call per model.
+  never logged in. Providers run in parallel, models on one provider one at a time. Billed: one
+  call per model, plus one retry on a transient error.
 
 Every result carries `provider`, `model`, `text`, `ms` (wall time), and the effective
 `reasoningEffort` (real value for HTTP providers; `null` for the Codex CLI and Gemini on

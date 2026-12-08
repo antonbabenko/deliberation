@@ -105,6 +105,24 @@ test("PM6: a target that throws becomes one failed row; the others still report"
   assert.equal(out.results.find((/** @type {any} */ r) => r.name === "grok").ok, true);
 });
 
+test("PM7: models on one provider are pinged one at a time; providers run in parallel", async () => {
+  let active = 0, peak = 0, grokOverlap = false;
+  /** @type {any[]} */ const calls = [];
+  const slow = (/** @type {string} */ name) => fake(name, calls, { answer: () => ({ model: "m", isError: false, text: "pong" }) });
+  const or = { ...slow("openrouter"), async ask(/** @type {any} */ req) {
+    active++; peak = Math.max(peak, active);
+    await new Promise((r) => setTimeout(r, 20));
+    active--;
+    return { provider: "openrouter", model: req.model, isError: false, text: "pong", ms: 20 };
+  } };
+  const grok = { ...slow("grok"), async ask() { await new Promise((r) => setTimeout(r, 10)); grokOverlap = active > 0; return { provider: "grok", model: "g", isError: false, text: "pong", ms: 1 }; } };
+  const cfg = validateConfig({ ...RAW, models: { a: RAW.models.a, b: RAW.models.b, d: { provider: "openrouter", model: "x/d" } } }, { OPENROUTER_API_KEY: "k" }).resolved;
+  const out = await ping(buildServer({ providers: [grok, or], getConfig: () => cfg }));
+  assert.equal(peak, 1, "one openrouter call at a time");
+  assert.equal(grokOverlap, true, "grok ran while openrouter was busy");
+  assert.deepEqual(out.results.map((/** @type {any} */ r) => r.name), ["grok", "openrouter:a", "openrouter:b", "openrouter:d"], "order kept");
+});
+
 test("PM4: pings skip the result cache, and a reply other than pong is flagged", async () => {
   /** @type {any[]} */ const calls = [];
   const cfg = validateConfig({ version: 1, providers: { codex: { enabled: false }, gemini: { enabled: false } } }, {}).resolved;

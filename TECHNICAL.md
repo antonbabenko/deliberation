@@ -677,7 +677,9 @@ with `askAll` or `consensus` on. Unlike `panel`, it ignores `routing.maxFanout` 
 records' `experts` lists, so every configured model is checked. Each call goes through the
 normal `askOne` path with the model's own settings (model, reasoning effort, timeout,
 `maxTokens`; a consensus-only record is pinged in the consensus context) and skips the result
-cache. Transient errors get the usual single retry, so a model can be called twice.
+cache. Transient errors get the usual single retry, so a model can be called twice. Providers
+run in parallel; the models on one provider run one after another, so a shared quota does not
+turn the check into a rate-limit failure.
 
 A provider whose health probe fails is listed in `unavailable` with the reason; a CLI with no
 login yet (codex, or any record on a provider that reports one) is listed there too and is
@@ -686,7 +688,8 @@ never called, so a ping never starts a login.
 Each row of `results` has `name`, `context`, `model`, `reasoningEffort`, `timeoutMs`,
 `maxTokens`, `ms`, `ok`, `errorKind` and `message` (cut to 300 characters) on failure,
 `tokensIn` / `tokensOut` (`null` for CLI providers, which report no usage), and `reply` (cut to
-80 characters) plus `pong` (the reply was exactly "pong") on success. `summary` counts answered,
+80 characters) plus `pong` (the reply was "pong", ignoring case and trailing punctuation) on
+success. `summary` counts answered,
 failed and unavailable models. Every call is billed; a model with a high reasoning effort can
 spend hundreds of output tokens on the reply. Nothing is journaled or persisted; with
 `debug.enabled` each call is logged like any other.

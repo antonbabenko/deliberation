@@ -25,7 +25,7 @@ hundreds of output tokens even on "pong".
 
 Print exactly one line, then call the tool:
 
-`Pinging every configured model (slowest model sets the wait)...`
+`Pinging every configured model (models on one provider go one at a time)...`
 
 ```
 mcp__deliberation__ping-models({})

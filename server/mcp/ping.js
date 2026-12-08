@@ -52,7 +52,8 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
     targets.push({ p: pinAlias(base, m, prov === "openrouter" ? or.defaults : undefined, config), context: m.askAll === false ? "consensus" : "ask" });
   }
 
-  const results = await Promise.all(targets.map(async ({ p, context }) => {
+  /** @param {{p: Provider, context: "ask"|"consensus"}} target */
+  const pingOne = async ({ p, context }) => {
     /** @type {any} */ let settings = {};
     /** @type {any} */ let r;
     const t0 = Date.now();
@@ -78,6 +79,18 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
       tokensOut: r.usage && typeof r.usage.completionTokens === "number" ? r.usage.completionTokens : null,
       ...(r.isError ? {} : { reply: reply.slice(0, MAX_REPLY_CHARS), pong: /^pong\W*$/i.test(reply) }),
     };
+  };
+
+  // Providers run in parallel; the models on one provider run one at a time, so a shared
+  // quota does not turn the check itself into a rate-limit failure.
+  /** @type {any[]} */ const results = new Array(targets.length);
+  /** @type {Map<string, number[]>} */ const lanes = new Map();
+  targets.forEach((t, i) => {
+    const base = t.p.name.split(":")[0];
+    lanes.set(base, [...(lanes.get(base) || []), i]);
+  });
+  await Promise.all([...lanes.values()].map(async (lane) => {
+    for (const i of lane) results[i] = await pingOne(targets[i]);
   }));
 
   return {
