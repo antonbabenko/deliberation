@@ -213,8 +213,9 @@ These apply to every MCP host, not just Claude Code:
   calling it, and the message names the key and config file that turn it back on. Read per call.
   `openrouter-list` still answers (it reads the config and calls nothing).
 - **Model records** - `providers.openrouter.defaults` (preset, reasoning efforts, temperature)
-  and a caller's `preset` apply to `provider: "openrouter"` records only; Ollama, LM Studio and
-  Bedrock records use their own fields. A record's `maxTokens` sets the output limit
+  and a caller's `preset` apply to `provider: "openrouter"` records only. Bedrock records fall
+  back to `providers.bedrock.defaults` (efforts, temperature, `maxTokens`, `timeout`) for any
+  field they do not set; Ollama and LM Studio records use their own fields. A record's `maxTokens` sets the output limit
   (`max_completion_tokens` on Bedrock, `max_tokens` elsewhere); AWS documents at least 8192
   for Amazon Ergo-1.0. An empty completion from any OpenAI-compatible provider
   fails with `errorKind: "parse"` and names `finish_reason`. A record whose provider is

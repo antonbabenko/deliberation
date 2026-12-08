@@ -190,6 +190,15 @@ function validateConfig(raw, env = {}) {
   const { sessions, warnings: sessionsWarnings } = resolveSessions(raw.sessions);
   const { debug, warnings: debugWarnings } = resolveDebug(raw.debug);
   const { dashboard, warnings: dashboardWarnings } = resolveDashboard(raw.dashboard);
+  const providers = resolveProviders(providersRaw);
+  const bedrock = resolveBedrock(providersRaw.bedrock);
+  if (bedrock.region) providers.bedrock.region = bedrock.region;
+  if (bedrock.defaults) {
+    providers.bedrock.defaults = bedrock.defaults;
+    // providers.bedrock.timeout beats defaults.timeout, which beats providers.defaults.timeout.
+    const own = positiveInt(isObject(providersRaw.bedrock) ? providersRaw.bedrock.timeout : undefined);
+    if (own === undefined && bedrock.defaults.timeout !== undefined) providers.bedrock.timeout = bedrock.defaults.timeout;
+  }
 
   return {
     ok: true,
@@ -198,7 +207,7 @@ function validateConfig(raw, env = {}) {
       version,
       timeoutPolicy,
       orientation: resolveOrientation(raw.orientation),
-      providers: resolveProviders(providersRaw),
+      providers,
       openrouter: { enabled, apiKeyEnv, apiBase, allowRawModel, maxFanout, defaultModel, preset, defaults, models, invalidModels },
       consensus,
       sessions,
@@ -207,7 +216,7 @@ function validateConfig(raw, env = {}) {
       // Defaults-, sessions-, debug-, dashboard-, and models-validation warnings ride the same
       // consensusWarnings channel the bridge already surfaces, so a dropped/degraded
       // value is visible, not silent.
-      consensusWarnings: [...defaultsWarnings, ...providerPresetWarnings, ...warnings, ...sessionsWarnings, ...debugWarnings, ...dashboardWarnings, ...defaultWarnings, ...modelsWarnings],
+      consensusWarnings: [...defaultsWarnings, ...providerPresetWarnings, ...warnings, ...sessionsWarnings, ...debugWarnings, ...dashboardWarnings, ...defaultWarnings, ...modelsWarnings, ...bedrock.warnings],
     },
   };
 }
@@ -466,6 +475,52 @@ function resolveProviders(providersRaw) {
     }
     out[name] = resolved;
   }
+  return out;
+}
+
+// An AWS region code such as eu-west-1 or us-gov-west-1. It becomes part of the endpoint
+// host, so anything else is dropped rather than spliced into the URL.
+const AWS_REGION_RE = /^[a-z]{2}(-[a-z]+)+-\d{1,2}$/;
+
+// Resolve providers.bedrock.region and providers.bedrock.defaults. Defaults apply to every
+// bedrock model record unless the record or the call sets the value. Same camelCase -> wire
+// mapping as resolveDefaults, but no preset (an OpenRouter feature) and no inheritance of
+// providers.defaults efforts: an effort one Bedrock model rejects should not arrive unasked.
+// A bad value is dropped with a warning.
+// @param {*} block  providers.bedrock
+// @returns {{region?: string, defaults?: object, warnings: string[]}}
+function resolveBedrock(block) {
+  const warnings = [];
+  /** @type {{region?: string, defaults?: object, warnings: string[]}} */
+  const out = { warnings };
+  if (!isObject(block)) return out;
+  if (block.region !== undefined) {
+    const r = typeof block.region === "string" ? block.region.trim() : "";
+    if (AWS_REGION_RE.test(r)) out.region = r;
+    else warnings.push(`providers.bedrock.region must be an AWS region code such as eu-west-1 (got ${JSON.stringify(block.region)}); dropped`);
+  }
+  if (block.defaults === undefined) return out;
+  if (!isObject(block.defaults)) {
+    warnings.push(`providers.bedrock.defaults must be an object (got ${JSON.stringify(block.defaults)}); dropped`);
+    return out;
+  }
+  const d = block.defaults;
+  const def = {};
+  for (const [key, wire] of [["reasoningEffort", "reasoning_effort"], ["consensusReasoningEffort", "consensus_reasoning_effort"]]) {
+    if (d[key] === undefined) continue;
+    if (typeof d[key] === "string" && d[key].trim()) def[wire] = d[key].trim();
+    else warnings.push(`providers.bedrock.defaults.${key} must be a non-empty string (got ${JSON.stringify(d[key])}); dropped`);
+  }
+  if (d.temperature !== undefined) {
+    if (typeof d.temperature === "number" && Number.isFinite(d.temperature)) def.temperature = d.temperature;
+    else warnings.push(`providers.bedrock.defaults.temperature must be a finite number (got ${JSON.stringify(d.temperature)}); dropped`);
+  }
+  for (const key of ["maxTokens", "timeout"]) {
+    if (d[key] === undefined) continue;
+    if (positiveInt(d[key]) !== undefined) def[key] = d[key];
+    else warnings.push(`providers.bedrock.defaults.${key} must be a positive integer (got ${JSON.stringify(d[key])}); dropped`);
+  }
+  out.defaults = def;
   return out;
 }
 
@@ -782,6 +837,7 @@ function isCustomApiBase(apiBase) {
 }
 
 module.exports = {
+  AWS_REGION_RE,
   validateConfig, makeConfigReader, resolveSessions, resolveDashboard, EXPERT_KEYS, RESERVED_ALIAS,
   DEFAULT_API_BASE, DEFAULT_API_KEY_ENV, BUILTIN_OPENROUTER_MODELS, isCustomApiBase,
 };

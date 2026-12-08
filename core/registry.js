@@ -38,6 +38,7 @@
  * @property {string}  [apiBase]
  * @property {string}  [apiKeyEnv]
  * @property {string}  [model]
+ * @property {Record<string, any>} [defaults]  providers.bedrock.defaults (wire names)
  */
 
 /**
@@ -104,10 +105,12 @@ function pinAlias(baseProvider, delegate, orDefaults, config) {
   const prov = delegate.provider || "openrouter";
   const name = formatDelegateName(delegate);
   // providers.openrouter.defaults (preset, efforts, temperature) and a caller's preset are
-  // OpenRouter's; a bedrock/ollama/lmstudio record uses only its own fields (core/settings.js
-  // scopes them the same way). A Bedrock call with OpenRouter's preset or effort "none" fails.
+  // OpenRouter's; another record takes its own provider's defaults block instead
+  // (providers.bedrock.defaults: efforts, temperature, maxTokens; no preset). core/settings.js
+  // scopes them the same way. A Bedrock call with OpenRouter's preset fails.
   const isOr = prov === "openrouter";
-  const defaults = isOr ? orDefaults : undefined;
+  const provDefaults = config && config.providers && config.providers[prov] && config.providers[prov].defaults;
+  const defaults = isOr ? orDefaults : provDefaults;
 
   const provTimeout = config && config.providers && config.providers[prov] && config.providers[prov].timeout;
   const configuredTimeout = delegate.timeout !== undefined ? delegate.timeout : provTimeout;
@@ -127,9 +130,9 @@ function pinAlias(baseProvider, delegate, orDefaults, config) {
         : (delegate.reasoning_effort ?? (defaults && defaults.reasoning_effort));
       const defaultPreset = delegate.preset ?? (defaults && defaults.preset);
       const cfg = {
-        openrouter: { models: [delegate], defaults, preset: defaults?.preset },
+        openrouter: { models: [delegate], defaults: isOr ? defaults : undefined, preset: isOr ? defaults?.preset : undefined },
         providers: {
-          [prov]: { timeout: base?.timeoutMs ?? configuredTimeout, preset: delegate.preset || defaults?.preset },
+          [prov]: { timeout: base?.timeoutMs ?? configuredTimeout, preset: delegate.preset || (isOr ? defaults?.preset : undefined), defaults: isOr ? undefined : defaults },
         },
       };
       return require("./settings.js").resolveSettings(name, cfg, req);
@@ -153,7 +156,7 @@ function pinAlias(baseProvider, delegate, orDefaults, config) {
         // cast to the DelegationRequest union (the bridge tolerates any effort string).
         reasoningEffort: req.reasoningEffort ?? /** @type {("low"|"medium"|"high"|"none"|undefined)} */ (defaultEffort),
         temperature: req.temperature ?? delegate.temperature ?? (defaults && defaults.temperature),
-        maxTokens: req.maxTokens ?? delegate.maxTokens,
+        maxTokens: req.maxTokens ?? delegate.maxTokens ?? (defaults && defaults.maxTokens),
         timeoutMs: req.timeoutMs ?? configuredTimeout,
       });
       return { ...r, provider: name };

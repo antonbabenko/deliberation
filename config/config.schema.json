@@ -632,15 +632,68 @@
           "default": "AWS_BEARER_TOKEN_BEDROCK",
           "description": "Env var holding the Bedrock API key (long-term, or a short-term key from aws-bedrock-token-generator)."
         },
+        "region": {
+          "type": "string",
+          "pattern": "^[a-z]{2}(-[a-z]+)+-[0-9]{1,2}$",
+          "examples": [
+            "eu-west-1"
+          ],
+          "description": "AWS region of the default endpoint (https://bedrock-runtime.<region>.amazonaws.com/openai/v1). Beats AWS_REGION and AWS_DEFAULT_REGION; apiBase beats it. A value that is not a region code is dropped with a warning, because it would become part of the endpoint host. Read once at server start, so a change needs a restart. The model or inference profile IDs in your bedrock records must be available in this region."
+        },
         "apiBase": {
           "type": "string",
           "default": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
-          "description": "Bedrock OpenAI-compatible base URL. Defaults to the bedrock-runtime endpoint in AWS_REGION (then AWS_DEFAULT_REGION, then us-east-1). Read once at server start, so a change needs a restart. Threat model: the Bedrock API key from apiKeyEnv is sent as an Authorization: Bearer header to whatever this URL names, so point it only at a Bedrock endpoint (or a proxy) you trust with that key."
+          "description": "Bedrock OpenAI-compatible base URL. Defaults to the bedrock-runtime endpoint in region (then AWS_REGION, then AWS_DEFAULT_REGION, then us-east-1). Wins over region when set. Read once at server start, so a change needs a restart. Threat model: the Bedrock API key from apiKeyEnv is sent as an Authorization: Bearer header to whatever this URL names, so point it only at a Bedrock endpoint (or a proxy) you trust with that key."
         },
         "timeout": {
           "type": "integer",
           "minimum": 1,
-          "description": "Per-call wall-time ceiling in ms. Falls back to providers.defaults.timeout."
+          "description": "Per-call wall-time ceiling in ms. Falls back to providers.bedrock.defaults.timeout, then providers.defaults.timeout."
+        },
+        "defaults": {
+          "type": "object",
+          "description": "Per-call defaults for every bedrock model record unless the record or the call sets the value. Unlike providers.openrouter.defaults there is no preset, and providers.defaults efforts are not inherited. Like the rest of the providers block (except enabled), it is read at server start, so a change needs a restart.",
+          "additionalProperties": false,
+          "properties": {
+            "reasoningEffort": {
+              "type": "string",
+              "minLength": 1,
+              "examples": [
+                "high"
+              ],
+              "description": "Sent as reasoning_effort. The model's own range applies; none omits the field."
+            },
+            "consensusReasoningEffort": {
+              "type": "string",
+              "minLength": 1,
+              "examples": [
+                "medium"
+              ],
+              "description": "Reasoning effort in consensus loops. Falls back to reasoningEffort when unset."
+            },
+            "temperature": {
+              "type": "number",
+              "examples": [
+                0.2
+              ]
+            },
+            "maxTokens": {
+              "type": "integer",
+              "minimum": 1,
+              "examples": [
+                16384
+              ],
+              "description": "Sent as max_completion_tokens. Each Bedrock request reserves this whole limit against the account quota."
+            },
+            "timeout": {
+              "type": "integer",
+              "minimum": 1,
+              "examples": [
+                300000
+              ],
+              "description": "Per-call wall-time ceiling in ms. providers.bedrock.timeout wins over it; it wins over providers.defaults.timeout. A record's timeout still wins."
+            }
+          }
         }
       }
     },

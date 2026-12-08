@@ -177,8 +177,9 @@ Declare models in `models` targeting `provider: "ollama"` or
 Deliberation calls models on Amazon Bedrock through Bedrock's OpenAI-compatible Chat
 Completions endpoint, configured via `providers.bedrock`. The default endpoint is
 `https://bedrock-runtime.<region>.amazonaws.com/openai/v1`, where the region comes from
-`AWS_REGION`, then `AWS_DEFAULT_REGION`, then `us-east-1`. Set `apiBase` to pin another
-endpoint; like the local providers, it is read once at server startup.
+`providers.bedrock.region`, then `AWS_REGION`, then `AWS_DEFAULT_REGION`, then `us-east-1`.
+Set `apiBase` to pin another endpoint. Like the local providers, both are read once at server
+startup. Your records' model and inference profile IDs must be available in that region.
 
 Authentication is a Bedrock API key in `AWS_BEARER_TOKEN_BEDROCK` (override the variable
 name with `apiKeyEnv`). Either a long-term key from the Bedrock console or a short-term key
@@ -206,6 +207,20 @@ on-demand throughput need an inference profile ID instead (the model ID with a `
     "maxTokens": 16384,
     "askAll": true,
     "consensus": true
+  }
+}
+```
+
+Values every Bedrock record should share go in `providers.bedrock.defaults`:
+`reasoningEffort`, `consensusReasoningEffort`, `temperature`, `maxTokens` and `timeout`. A
+record's own field still wins, and so does a value passed in the call. There is no `preset`
+(that is an OpenRouter feature). Like `region`, the block is read at server startup:
+
+```json
+"providers": {
+  "bedrock": {
+    "region": "eu-west-1",
+    "defaults": { "reasoningEffort": "high", "maxTokens": 16384 }
   }
 }
 ```
