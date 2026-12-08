@@ -1826,7 +1826,10 @@ discriminator.
 two conditions both hold:
 
 1. The provider is file-blind (`walksFilesystem === false`).
-2. The caller passed no files of its own (the `files` array is absent or empty).
+2. The caller passed no files of its own (the `files` array is absent or empty). Files
+   under review from `consensus-step` `init` are not caller files: they are attached to
+   file-blind voices whatever `orientation.enabled` is, and the bundle follows them (see
+   Scope below).
 
 Injection before the cache-key computation matters: `core/result-cache.js` `keyFor`
 excludes `cwd`, so injecting a bundle AFTER the cache check would risk a cross-repo

@@ -188,7 +188,7 @@ These apply to every MCP host, not just Claude Code:
   filesystem. Set `enabled` to
   `false` to opt out when the repo root holds files you do not want sent to those providers.
   This setting does not cover files passed to `consensus-step` `init`: those go to every
-  file-blind voice each round, with the orientation bundle after them.
+  file-blind voice each round whatever it is. With orientation on, the bundle follows them.
 - **Timeouts** - each provider ships its own ceiling (codex 600s, gemini 300s, grok 180s,
   OpenRouter 180s). Raise them all with `"providers": { "defaults": { "timeout": 600000 } }`;
   override one with `providers.<name>.timeout` (`providers.openrouter.defaults.timeout` for
