@@ -1,3 +1,10 @@
+## [4.8.1](https://github.com/antonbabenko/deliberation/compare/v4.8.0...v4.8.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **dashboard:** show Bedrock key status and model names; sync docs and site ([#318](https://github.com/antonbabenko/deliberation/issues/318)) ([983a124](https://github.com/antonbabenko/deliberation/commit/983a12480ebe220ff1a5ab75528f1cea03bda416))
+
 ## [4.8.0](https://github.com/antonbabenko/deliberation/compare/v4.7.1...v4.8.0) (2026-12-07)
 
 
@@ -25,11 +32,4 @@
 ### Bug Fixes
 
 * **gemini:** classify agy print-mode permission denials and journal error text ([#307](https://github.com/antonbabenko/deliberation/issues/307)) ([4a7841f](https://github.com/antonbabenko/deliberation/commit/4a7841f1ea65461386f4d7393d1a743a6c86a43c))
-
-## [4.6.3](https://github.com/antonbabenko/deliberation/compare/v4.6.2...v4.6.3) (2026-11-26)
-
-
-### Bug Fixes
-
-* **gemini:** drop CLAUDE_PLUGIN_ROOT and CLAUDE_PLUGIN_DATA from the agy env ([#305](https://github.com/antonbabenko/deliberation/issues/305)) ([5a9d0a6](https://github.com/antonbabenko/deliberation/commit/5a9d0a6ce7b9c506e926693503c30783347bd74d))
 
