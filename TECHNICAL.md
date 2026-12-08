@@ -1755,8 +1755,8 @@ standalone `grok` tool and the unified server share them:
 ## Orientation auto-attach
 
 A mechanism, on by default, that automatically attaches a small repo orientation bundle to
-advisory calls targeting **file-blind providers** (Grok and OpenRouter), so they
-reach context parity with Codex and Gemini, which already walk `cwd` under their
+advisory calls targeting **file-blind providers** (Grok, OpenRouter, Bedrock, Ollama, LM Studio and Gemini on an API key), so they
+reach context parity with Codex and Gemini on `agy`, which already walk `cwd` under their
 read-only sandboxes. Default ON - set `orientation.enabled` to `false` when the repo
 root holds files you do not want sent to those providers.
 
@@ -1816,9 +1816,9 @@ skips missing or empty files.
 array when `orientation.enabled` is `true`, else `undefined`.
 
 **Provider capability: `walksFilesystem`** - declared in `core/types.js`
-`ProviderCapabilities`. `true` for codex and gemini (they walk the cwd under their
-sandbox); `false` for grok and every OpenRouter per-alias wrapper (set via
-`registry.js` `pinAlias`). This flag, not `fileUpload`, is the file-blind
+`ProviderCapabilities`. `true` for codex and Gemini on `agy` (they walk the cwd under
+their sandbox); `false` for grok, Gemini on an API key, and every model record wrapper
+(OpenRouter, Bedrock, Ollama, LM Studio; set via `registry.js` `pinAlias`). This flag, not `fileUpload`, is the file-blind
 discriminator.
 
 **`core/orchestrate.js` `withOrientation` gate** - shared helper called in
@@ -1826,7 +1826,10 @@ discriminator.
 two conditions both hold:
 
 1. The provider is file-blind (`walksFilesystem === false`).
-2. The caller passed no files of its own (the `files` array is absent or empty).
+2. The caller passed no files of its own (the `files` array is absent or empty). Files
+   under review from `consensus-step` `init` are not caller files: they are attached to
+   file-blind voices whatever `orientation.enabled` is, and the bundle follows them (see
+   Scope below).
 
 Injection before the cache-key computation matters: `core/result-cache.js` `keyFor`
 excludes `cwd`, so injecting a bundle AFTER the cache check would risk a cross-repo

@@ -34,7 +34,7 @@ fs.writeFileSync(path.join(uiBase, "ui-evil", "p.js"), "SECRET_SIBLING");
 if (process.platform !== "win32") fs.symlinkSync("../secret.js", path.join(uiDir, "link.js"));
 
 /** @type {any} */
-const cfg = { dashboard: { enabled: true, showPII: false, capture: "content" }, providers: { grok: { enabled: true } }, openrouter: { apiKeyEnv: "OPENROUTER_API_KEY" } };
+const cfg = { dashboard: { enabled: true, showPII: false, capture: "content" }, providers: { grok: { enabled: true }, bedrock: { enabled: true } }, openrouter: { apiKeyEnv: "OPENROUTER_API_KEY" } };
 const tail = { since: /** @type {any} */ (undefined), unsubscribed: false };
 const tailer = {
   subscribe(/** @type {Function} */ fn, /** @type {string} */ since) {
@@ -151,6 +151,7 @@ test("S5: /api/config never carries a key value", async () => {
     const body = JSON.parse(r.body);
     assert.equal(body.serverVersion,require('../server/mcp/package.json').version);
     assert.deepEqual(body.providers.grok.apiKeyEnv, { env: "XAI_API_KEY", set: true });
+    assert.equal(body.providers.bedrock.apiKeyEnv.env, "AWS_BEARER_TOKEN_BEDROCK");
     assert.equal(body.openrouter.apiKeyEnv.env, "OPENROUTER_API_KEY");
   } finally {
     delete process.env.XAI_API_KEY;

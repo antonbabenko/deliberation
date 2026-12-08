@@ -71,7 +71,7 @@ Before you ship a plan, a diff, or a design, Deliberation sends the same work to
 other vendors and returns one verdict. It adds four things that one vendor's models cannot offer
 on their own:
 
-- Cross-vendor arbitration. GPT, Gemini, Grok, local models (Ollama, LM Studio), and any
+- Cross-vendor arbitration. GPT, Gemini, Grok, Amazon Bedrock, local models (Ollama, LM Studio), and any
   OpenAI-compatible model through OpenRouter (400+ more, including Qwen, Kimi, and DeepSeek)
   review the same input. The arbiter is your host agent or any configured provider. For either
   arbiter, a round converges only when at least `consensus.quorumFloor` external reviewers

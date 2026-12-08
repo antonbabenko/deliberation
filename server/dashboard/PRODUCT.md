@@ -16,7 +16,7 @@ A developer who uses the Deliberation plugin from Claude Code on their own lapto
 
 ## Product Purpose
 
-Deliberation asks several AI models (GPT, Gemini, Grok, OpenRouter models) for independent opinions and, for `/consensus`, loops blind verdict, peer review, adjudication and revision until the models agree. The dashboard makes that process visible as it happens: every state, every request and response, timings, tokens, verdicts, and failures. It is strictly read-only. Success: the user can tell at a glance what a run is doing and why, without reading logs.
+Deliberation asks several AI models (GPT, Gemini, Grok, OpenRouter, Amazon Bedrock and local models) for independent opinions and, for `/consensus`, loops blind verdict, peer review, adjudication and revision until the models agree. The dashboard makes that process visible as it happens: every state, every request and response, timings, tokens, verdicts, and failures. It is strictly read-only. Success: the user can tell at a glance what a run is doing and why, without reading logs.
 
 ## Positioning
 

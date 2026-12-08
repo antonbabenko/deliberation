@@ -192,10 +192,12 @@ These apply to every MCP host, not just Claude Code:
   manifests, and README.md, up to `maxFiles` files, default 6, within a `maxBytes`
   content budget, default 16000 bytes, about 4K tokens; a file that does not fit is
   cut and marked as truncated) to file-blind
-  providers (Gemini on the API key, Grok, OpenRouter) when they carry no files of their own.
+  providers (Grok, OpenRouter, Bedrock, Ollama, LM Studio and Gemini on an API key) when they carry no files of their own.
   This gives them the same repo grounding that Codex and Gemini on `agy` get by walking the
   filesystem. Set `enabled` to
   `false` to opt out when the repo root holds files you do not want sent to those providers.
+  This setting does not cover files passed to `consensus-step` `init`: those go to every
+  file-blind voice each round whatever it is. With orientation on, the bundle follows them.
 - **Timeouts** - each provider ships its own ceiling (codex 600s, gemini 300s, grok 180s,
   OpenRouter 180s). Raise them all with `"providers": { "defaults": { "timeout": 600000 } }`;
   override one with `providers.<name>.timeout` (`providers.openrouter.defaults.timeout` for

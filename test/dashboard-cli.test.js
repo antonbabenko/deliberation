@@ -192,6 +192,16 @@ test("healthReport marks unhealthy, needsLogin and panel eligibility, omitting b
   assert.equal(grok.reasoningEffort, "high");
 });
 
+test("healthReport names a non-OpenRouter model record by its own provider", async () => {
+  const mk = (/** @type {string} */ name) => ({ name, capabilities: {}, health: async () => ({ ok: true }), ask: async () => { throw new Error("never called"); } });
+  const cfg = { providers: {}, openrouter: { models: [{ alias: "ergo", provider: "bedrock", model: "global.amazon.ergo", consensus: true }] } };
+  const r = await healthReport({ providers: [mk("grok"), mk("bedrock")], getConfig: () => cfg });
+  assert.equal(r.models.length, 1);
+  assert.equal(r.models[0].name, "bedrock:ergo");
+  assert.equal(r.models[0].askAll, true);
+  assert.equal(r.models[0].consensus, true);
+});
+
 test("C-older: an older dashboard still on the port (answers ?t= with a 302) is named as possibly older, with --port kept", async () => {
   writeConfig({ enabled: true });
   const http = require("node:http");
