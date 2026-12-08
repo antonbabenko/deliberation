@@ -1,3 +1,10 @@
+## [4.9.0](https://github.com/antonbabenko/deliberation/compare/v4.8.1...v4.9.0) (2026-12-08)
+
+
+### Features
+
+* **bedrock:** add providers.bedrock.region and providers.bedrock.defaults; fix doctor's Codex wording ([#320](https://github.com/antonbabenko/deliberation/issues/320)) ([6ba21e7](https://github.com/antonbabenko/deliberation/commit/6ba21e7649cd0453c3071fad5e8b86932205fe70))
+
 ## [4.8.1](https://github.com/antonbabenko/deliberation/compare/v4.8.0...v4.8.1) (2026-12-08)
 
 
@@ -25,11 +32,4 @@
 ### Features
 
 * add Amazon Bedrock provider ([#310](https://github.com/antonbabenko/deliberation/issues/310)) ([9a429de](https://github.com/antonbabenko/deliberation/commit/9a429de31cf6ba79caf6d73e981985c1403b3e27))
-
-## [4.6.4](https://github.com/antonbabenko/deliberation/compare/v4.6.3...v4.6.4) (2026-11-27)
-
-
-### Bug Fixes
-
-* **gemini:** classify agy print-mode permission denials and journal error text ([#307](https://github.com/antonbabenko/deliberation/issues/307)) ([4a7841f](https://github.com/antonbabenko/deliberation/commit/4a7841f1ea65461386f4d7393d1a743a6c86a43c))
 
