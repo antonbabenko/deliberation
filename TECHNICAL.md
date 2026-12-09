@@ -666,7 +666,48 @@ command adds one shell step: it prints the session dir the shell resolves and pa
 | `registrations` | plugin installs only: `~/.claude.json` user-scope `deliberation*` entries | `warn` when they shadow the plugin manifest |
 
 The tool never starts a login, never writes and makes no network call; key values are never
-returned, only set/unset. A bad config is a finding, not an error.
+returned, only set/unset. A bad config is a finding, not an error. `/deliberation:doctor` and
+`/deliberation:setup` end by offering a live ping.
+
+### `ping-models` (live check of every model)
+
+`server/mcp/ping.js` sends one short prompt ("reply with exactly one word: pong") to every
+model that takes part in `ask-all` or `consensus`: the enabled built-ins and every model record
+with `askAll` or `consensus` on. Unlike `panel`, it ignores `routing.maxFanout` and the
+records' `experts` lists, so every configured model is checked. Each call goes through the
+normal `askOne` path with the model's own settings (model, reasoning effort, timeout,
+`maxTokens`; a consensus-only record is pinged in the consensus context) and skips the result
+cache. Transient errors get the usual single retry, so a model can be called twice. Providers
+run in parallel; the models on one provider run one after another, so a shared quota does not
+turn the check into a rate-limit failure.
+
+A provider whose health probe fails is listed in `unavailable` with the reason; a CLI with no
+login yet (codex, or any record on a provider that reports one) is listed there too and is
+never called, and every call carries `noLogin`, so even a spent Codex login that passes the
+stat-only probe is reported, not replaced: a ping never starts a login. Health is checked again right before each
+call: a provider that is down then gets an `unavailable` row, one that needs a login an `auth`
+row, and neither is called. A failed row shows the configured reasoning effort when the error
+carries none. Records of a disabled provider are skipped even if they reach the list.
+
+Each row of `results` has `name`, `context`, `model`, `reasoningEffort`, `timeoutMs`,
+`maxTokens`, `ms`, `ok`, `errorKind` and `message` (cut to 300 characters) on failure,
+`deadlineMs` (the deadline the attempt behind the row ran under, as `callProvider` set it: the
+smallest of its timeout, an outer deadline and what was left of the host's tool-call cap;
+after a retry it is the retry's) and `deadlineSource` (what set it: `own`, `host`, `outer` or
+`shared`). `callProvider` records both on every result's `provenance` (`grantedTimeoutMs`,
+`ceilingSource`),
+`tokensIn` / `tokensOut` (`null` for CLI providers, which report no usage), and `reply` (cut to
+80 characters) plus `pong` (the reply was "pong", ignoring case, with at most one trailing `.` or `!`) on
+success. `summary` counts answered,
+failed (sent and failed), not called and unavailable models. Every call is billed; a model with a high reasoning effort can
+spend hundreds of output tokens on the reply. `reply`, `message` and `reason` are provider text:
+the command shows them quoted and never acts on them. Once the tool call is cancelled, or the
+host cap has less than a call's 1-second floor left, a queued model is not called: its row
+says `cancelled` or `skipped` (and a model whose settings cannot be resolved says `config`),
+so no new call starts after the caller has stopped waiting. A
+call already running is aborted and reported as `cancelled` too, not as a timeout; every row's
+`called` says whether a request was sent (and so may be billed). Nothing is journaled or persisted; with
+`debug.enabled` each call is logged like any other.
 
 ### `analyze` (run analytics + tuning advice)
 

@@ -531,6 +531,21 @@ test("CX-login-refresh: a spent login starts a fresh device login and returns it
   assert.equal(cli.calls.spawned, 1);
 });
 
+test("CX-login-nologin: req.noLogin reports a missing or spent login and spawns nothing", async () => {
+  const fs = require("node:fs"), path = require("node:path");
+  const cli = fakeLoginCli();
+  const spent = tmpCodexHome();
+  fs.writeFileSync(path.join(spent, "auth.json"), "{}");
+  const run = async () => ({ code: 1, stdout: "", stderr: `ERROR: ${REFRESH_FAILURES[0]}`, timedOut: false });
+  const a = /** @type {any} */ (await mkCx({ env: { CODEX_HOME: spent }, deviceLogin: true, login: makeDeviceLogin({ spawnLogin: cli.spawnLogin }), run }).ask({ prompt: "x", noLogin: true }));
+  assert.equal(a.isError, true);
+  assert.equal(a.deviceLogin, undefined);
+  const none = tmpCodexHome();
+  const b = /** @type {any} */ (await mkCx({ env: { CODEX_HOME: none }, deviceLogin: true, login: makeDeviceLogin({ spawnLogin: cli.spawnLogin }), run: async () => ({ code: 1, stdout: "", stderr: "Not logged in", timedOut: false }) }).ask({ prompt: "x", noLogin: true }));
+  assert.equal(b.isError, true);
+  assert.equal(cli.calls.spawned, 0, "no device login started");
+});
+
 test("CX-login-off: without deviceLogin nothing is spawned (library default)", async () => {
   const home = tmpCodexHome();
   const cli = fakeLoginCli();

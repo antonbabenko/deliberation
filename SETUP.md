@@ -39,6 +39,10 @@ Run it again any time: a second run changes nothing and says so. When Deliberati
 here before (a config file or saved sessions exist), the output is shorter and the demo is
 skipped unless you pass `--demo`.
 
+To check every configured model later (model records included, with time against timeout and
+tokens in and out), run `/deliberation:ping-models` in Claude Code or call the `ping-models`
+MCP tool. It sends one short billed call per model, plus one retry on a transient error.
+
 ## OpenRouter config
 
 OpenRouter models are declared in `~/.config/deliberation/config.json` - the canonical
