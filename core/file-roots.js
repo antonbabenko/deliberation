@@ -25,17 +25,22 @@ const path = require("node:path");
 const ENTRY_ROOTS = Symbol.for("deliberation.entryRoots");
 
 /**
- * True when `p` (absolute) is a regular file inside its own folder, symlinks followed.
+ * The real path of `p` (absolute) when it is a regular file inside its own folder, symlinks
+ * followed; otherwise null. Returning the real path binds the root to the target that passed
+ * this check: if the link is repointed before the bridge reads it, the new target no longer
+ * matches the root and is refused.
  * @param {string} p
- * @returns {boolean}
+ * @returns {string|null}
  */
 function ownFileRoot(p) {
   try {
     const real = fs.realpathSync(p);
-    if (!fs.statSync(real).isFile()) return false;
+    if (!fs.statSync(real).isFile()) return null;
     const rel = path.relative(fs.realpathSync(path.dirname(p)), real);
-    return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
-  } catch { return false; }
+    // "..notes.md" is inside; only ".." itself or "../..." leaves the folder.
+    const inside = rel !== "" && rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel);
+    return inside ? real : null;
+  } catch { return null; }
 }
 
 /**
@@ -47,7 +52,11 @@ function scopeFiles(files) {
   return (files || []).map((f) => {
     const e = /** @type {{path?:unknown, dir?:unknown}} */ (f);
     // `path` wins over `dir`, as in the bridges, so a relative path never inherits a dir's root.
-    if (typeof e.path === "string") return path.isAbsolute(e.path) ? { ...f, [ENTRY_ROOTS]: ownFileRoot(e.path) ? [e.path] : [] } : f;
+    if (typeof e.path === "string") {
+      if (!path.isAbsolute(e.path)) return f;
+      const real = ownFileRoot(e.path);
+      return { ...f, [ENTRY_ROOTS]: real ? [real] : [] };
+    }
     if (typeof e.dir === "string" && path.isAbsolute(e.dir)) return { ...f, [ENTRY_ROOTS]: [e.dir] };
     return f;
   });

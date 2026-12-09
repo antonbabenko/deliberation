@@ -40,13 +40,36 @@ test("FR1: scopeFiles gives each absolute entry its own roots and leaves relativ
   fs.writeFileSync(x, "x");
   const out = /** @type {any[]} */ (scopeFiles(/** @type {any} */ ([{ path: "rel.md" }, { path: x }, { path: a }, { path: "/no/such.md" }, { dir: a }])));
   assert.equal(out[0][ENTRY_ROOTS], undefined);
-  assert.deepEqual(out[1][ENTRY_ROOTS], [x]);
+  assert.deepEqual(out[1][ENTRY_ROOTS], [fs.realpathSync(x)]);
   assert.deepEqual(out[2][ENTRY_ROOTS], [], "a {path} naming a directory gets no root");
   assert.deepEqual(out[3][ENTRY_ROOTS], []);
   assert.deepEqual(out[4][ENTRY_ROOTS], [a]);
   // path wins over dir, as in the bridges: a relative path never inherits the dir's root.
   const both = /** @type {any[]} */ (scopeFiles(/** @type {any} */ ([{ path: "x.md", dir: a }])));
   assert.equal(both[0][ENTRY_ROOTS], undefined);
+});
+
+test("FR1b: a file named ..notes.md outside cwd is delivered", async () => {
+  const { cwd, a } = layout("fr1b-");
+  fs.writeFileSync(path.join(a, "..notes.md"), "DOTDOT-NOTES");
+  const { p, out } = recorder();
+  const r = await p.ask({ prompt: "q", cwd, files: [{ path: path.join(a, "..notes.md") }] });
+  assert.match(out.sent, /DOTDOT-NOTES/);
+  assert.deepEqual(undelivered(r), []);
+});
+
+test("FR1c: a link repointed after scoping is refused, not read", () => {
+  const { cwd, a, b } = layout("fr1c-");
+  fs.writeFileSync(path.join(a, "ok.md"), "OK");
+  fs.writeFileSync(path.join(b, "other.md"), "OTHER");
+  const link = path.join(a, "link.md");
+  fs.symlinkSync(path.join(a, "ok.md"), link);
+  const scoped = scopeFiles(/** @type {any} */ ([{ path: link }]));
+  fs.unlinkSync(link);
+  fs.symlinkSync(path.join(b, "other.md"), link);
+  const res = bridge.inlineFiles(scoped, { roots: [cwd] });
+  assert.equal(res.blocks.length, 0);
+  assert.equal(res.fileDelivery[0].delivered, false);
 });
 
 test("FR2: an inline provider receives an absolute file outside cwd; relative entries stay in cwd", async () => {

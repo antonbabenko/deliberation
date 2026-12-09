@@ -935,9 +935,10 @@ that escape via `realpath` are also refused. On the unified server (`ask-all`, `
 `consensus`, the expert tools) there is no `roots` argument: `core/file-roots.js` uses
 `cwd` for every entry, plus roots for that entry alone (`ENTRY_ROOTS`, a symbol key the
 bridges read and a JSON argument cannot set), for Grok and for the OpenAI-compatible providers
-(OpenRouter, Bedrock, Gemini on an API key, Ollama, LM Studio). An absolute `path` is its own
-root when it is a regular file whose real target (symlinks followed) stays in its own
-folder; otherwise it is refused unless it lands under `cwd`. An absolute `dir` is the root of
+(OpenRouter, Bedrock, Gemini on an API key, Ollama, LM Studio). An absolute `path` gets its
+real target as its root when that is a regular file in the path's own folder (symlinks
+followed), so a link repointed before the read no longer matches; otherwise it is refused
+unless it lands under `cwd`. An absolute `dir` is the root of
 its own walk. One entry never widens what another reaches, and relative entries resolve only
 under `cwd`.
 The OpenRouter bridge skips a non-regular file (a FIFO or device) instead of reading it. The host picks `cwd`
