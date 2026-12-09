@@ -86,10 +86,14 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
       : hostCapSpent(capStart)
         ? { isError: true, errorKind: "skipped", message: "not called: the host tool-call cap (MCP_TOOL_TIMEOUT) was used up by the models before it on this provider", ms: 0 }
         : null);
-    try {
-      settings = (p.resolveSettings && p.resolveSettings({ prompt: "", context })) || {};
-    } catch { /* reported below if the call itself fails; the row just lacks configured values */ }
-    try {
+    const early = stopped();
+    if (!early) {
+      try {
+        settings = (p.resolveSettings && p.resolveSettings({ prompt: "", context })) || {};
+      } catch { /* reported below if the call itself fails; the row just lacks configured values */ }
+    }
+    if (early) r = early;
+    else try {
       // Checked again right before the call: a provider that is down or needs a login now is never called.
       const h = stopped() ? null : /** @type {any} */ (await p.health());
       const stop = stopped();

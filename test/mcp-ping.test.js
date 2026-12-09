@@ -253,11 +253,13 @@ test("PM14: without a host cap the model's own timeout is the deadline source; a
   }
   const { runPing } = require("../server/mcp/ping.js");
   const { makeRegistry } = require("../core/registry.js");
-  const thrower = { ...fake("grok", calls), resolveSettings() { throw new Error("boom"); } };
+  let resolved = 0;
+  const thrower = { ...fake("grok", calls), resolveSettings() { resolved++; throw new Error("boom"); } };
   const ac = new AbortController();
   ac.abort();
   const res = await runPing({ registry: makeRegistry(/** @type {any} */ ([thrower])), providers: /** @type {any} */ ([thrower]), config: cfg, probeHealth: async () => ({ unhealthy: new Map(), needsLogin: new Set() }), askOne: async () => { throw new Error("must not be called"); }, startedAt: Date.now(), signal: ac.signal });
   assert.equal(res.results[0].errorKind, "cancelled");
+  assert.equal(resolved, 0, "a cancelled queued model does no work, not even settings resolution");
 });
 
 test("PM15: a health re-check that throws reports called: false", async () => {
