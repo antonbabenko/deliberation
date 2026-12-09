@@ -95,14 +95,16 @@ test("PM5: a record on a provider that needs a login is reported, not called", a
   assert.deepEqual(out.unavailable, [{ name: "bedrock:r", reason: "no login yet", fix: "log this provider in, then ping again" }]);
 });
 
-test("PM6: a target that throws becomes one failed row; the others still report", async () => {
+test("PM6: a target whose settings throw is reported config and not called; the others still report", async () => {
   /** @type {any[]} */ const calls = [];
   const cfg = validateConfig({ version: 1, providers: { codex: { enabled: false }, gemini: { enabled: false } }, models: { r: { provider: "bedrock", model: "m" } } }, {}).resolved;
   const bedrock = { ...fake("bedrock", calls), resolveSettings(/** @type {any} */ req) { if (req.context) throw new Error("boom"); return {}; } };
   const srv = buildServer({ providers: [fake("grok", calls), bedrock], getConfig: () => cfg });
   const out = await ping(srv);
   const bad = out.results.find((/** @type {any} */ r) => r.name === "bedrock:r");
-  assert.deepEqual([bad.ok, bad.errorKind], [false, "unknown"]);
+  assert.deepEqual([bad.ok, bad.errorKind, bad.called], [false, "config", false]);
+  assert.equal(calls.some((c) => c.name === "bedrock"), false, "not dispatched");
+  assert.equal(out.summary.notCalled, 1);
   assert.equal(out.results.find((/** @type {any} */ r) => r.name === "grok").ok, true);
 });
 

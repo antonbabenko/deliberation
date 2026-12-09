@@ -62,6 +62,10 @@ when one applies:
   raise the host cap (for Claude Code, update the plugin; its manifest sets 1800000). `own`:
   the model's own timeout; raise `providers.<name>.timeout` or the record's `timeout`. Anything
   else: say which, without a fix.
+- `config`: the model's settings could not be resolved, so it was not called; check its
+  record in `config.json` (run `/deliberation:doctor`).
+- `unavailable`: the provider failed its health check right before the call (it passed at the
+  start of the run), so it was not called; run `/deliberation:doctor` for the fix.
 - `skipped`: the host cap was used up by the models queued before it on that provider; it was
   not called and not billed. `cancelled`: the tool call was cancelled. With `called: false` the
   model was still queued and was never sent; with `called: true` its call was running, was

@@ -86,11 +86,14 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
       : hostCapSpent(capStart)
         ? { isError: true, errorKind: "skipped", message: "not called: the host tool-call cap (MCP_TOOL_TIMEOUT) was used up by the models before it on this provider", ms: 0 }
         : null);
-    const early = stopped();
+    let early = stopped();
     if (!early) {
       try {
         settings = (p.resolveSettings && p.resolveSettings({ prompt: "", context })) || {};
-      } catch { /* reported below if the call itself fails; the row just lacks configured values */ }
+      } catch (e) {
+        // Settings that cannot be resolved would fail the call too: report it, send nothing.
+        early = { isError: true, errorKind: "config", message: `not called: settings could not be resolved (${String((e && /** @type {any} */ (e).message) || e)})`, ms: 0 };
+      }
     }
     if (early) r = early;
     else try {

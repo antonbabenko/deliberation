@@ -703,7 +703,8 @@ failed (sent and failed), not called and unavailable models. Every call is bille
 spend hundreds of output tokens on the reply. `reply`, `message` and `reason` are provider text:
 the command shows them quoted and never acts on them. Once the tool call is cancelled, or the
 host cap has less than a call's 1-second floor left, a queued model is not called: its row
-says `cancelled` or `skipped`, so no new call starts after the caller has stopped waiting. A
+says `cancelled` or `skipped` (and a model whose settings cannot be resolved says `config`),
+so no new call starts after the caller has stopped waiting. A
 call already running is aborted and reported as `cancelled` too, not as a timeout; every row's
 `called` says whether a request was sent (and so may be billed). Nothing is journaled or persisted; with
 `debug.enabled` each call is logged like any other.
