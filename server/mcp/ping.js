@@ -104,12 +104,17 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
         r = await askOne(p, { prompt: PING_PROMPT, context, signal, noLogin: true }, { logger, tool: "ping-models", startedAt });
       }
     } catch (e) {
-      const failed = { isError: true, errorKind: "unknown", message: String((e && /** @type {any} */ (e).message) || e), ms: Date.now() - t0 };
-      // Queued labels (cancelled / skipped, "not called") apply only before dispatch; a sent call keeps its failure.
-      r = dispatched ? failed : (stopped() || failed);
+      const text = String((e && /** @type {any} */ (e).message) || e);
+      const failed = { isError: true, errorKind: "unknown", message: text, ms: Date.now() - t0 };
+      // Queued labels (cancelled / skipped, "not called") apply only before dispatch. A sent call keeps
+      // its own error text; one that threw because the tool call was cancelled says so as well.
+      r = !dispatched ? (stopped() || failed)
+        : signal && signal.aborted ? { ...failed, errorKind: "cancelled", message: `aborted while running because the tool call was cancelled; it may still be billed (${text})` }
+          : failed;
     }
     // A call that was running when the tool call was cancelled comes back as a timeout: say what happened.
-    if (dispatched && r.isError && (r.errorKind === "timeout" || r.errorKind === "unknown") && signal && signal.aborted) {
+    // Only a timeout is relabelled: that is how an aborted running call comes back. A provider's own error keeps its text.
+    if (dispatched && r.isError && r.errorKind === "timeout" && signal && signal.aborted) {
       r = { ...r, errorKind: "cancelled", message: "aborted while running because the tool call was cancelled; it may still be billed" };
     }
     const reply = typeof r.text === "string" ? r.text.trim() : "";
@@ -123,7 +128,8 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
       maxTokens: typeof settings.maxTokens === "number" ? settings.maxTokens : null,
       ms: r.ms,
       ok: !r.isError,
-      // false: never sent (cancelled or skipped while queued, provider down, no login), so not billed.
+      // true: the request was handed to the provider path (it may be billed); false: never sent
+      // (cancelled or skipped while queued, provider down, no login), so not billed.
       called: dispatched,
       ...(r.isError ? { errorKind: r.errorKind, message: String(r.message || "").slice(0, MAX_MESSAGE_CHARS) } : {}),
       // The deadline the attempt behind this row ran under, and what set it, as callProvider
@@ -151,7 +157,8 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
   return {
     results,
     unavailable,
-    summary: { ok: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length, unavailable: unavailable.length },
+    // failed counts calls that were sent and failed; notCalled counts rows that never sent a request.
+    summary: { ok: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok && r.called).length, notCalled: results.filter((r) => !r.called).length, unavailable: unavailable.length },
   };
 }
 

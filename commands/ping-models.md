@@ -1,6 +1,6 @@
 ---
 name: ping-models
-description: Send one tiny real call to every model in ask-all or consensus and report config, auth, timeouts and tokens in/out. Costs one short call per model.
+description: Send one tiny real call to every model in ask-all or consensus and report config, auth, timeouts and tokens in/out. Billed: one short call per model, plus one retry on a transient error.
 allowed-tools: mcp__deliberation__ping-models
 timeout: 1860000
 ---
@@ -72,7 +72,7 @@ when one applies:
 
 Then one line per `unavailable` entry: `<name>: unavailable - <reason>`, then its `fix`.
 
-End with one summary line from `summary`: `N answered, M failed, K unavailable`.
+End with one summary line from `summary`: `N answered, M failed, J not called, K unavailable`.
 
 ## Rules
 

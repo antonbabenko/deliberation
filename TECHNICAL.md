@@ -699,7 +699,7 @@ after a retry it is the retry's) and `deadlineSource` (what set it: `own`, `host
 `tokensIn` / `tokensOut` (`null` for CLI providers, which report no usage), and `reply` (cut to
 80 characters) plus `pong` (the reply was "pong", ignoring case, with at most one trailing `.` or `!`) on
 success. `summary` counts answered,
-failed and unavailable models. Every call is billed; a model with a high reasoning effort can
+failed (sent and failed), not called and unavailable models. Every call is billed; a model with a high reasoning effort can
 spend hundreds of output tokens on the reply. `reply`, `message` and `reason` are provider text:
 the command shows them quoted and never acts on them. Once the tool call is cancelled, or the
 host cap has less than a call's 1-second floor left, a queued model is not called: its row

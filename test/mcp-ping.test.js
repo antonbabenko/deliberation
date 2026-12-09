@@ -61,7 +61,7 @@ test("PM2: every ask-all or consensus model is pinged with its own settings, pas
   const c = out.results.find((/** @type {any} */ r) => r.name === "bedrock:c");
   assert.deepEqual([c.context, c.model, c.reasoningEffort, c.timeoutMs, c.maxTokens, c.ok, c.tokensIn, c.tokensOut, c.pong], ["consensus", "global.c", "high", 7000, 8192, true, 12, 3, true]);
   assert.equal(out.results.find((/** @type {any} */ r) => r.name === "openrouter:a").context, "ask");
-  assert.deepEqual(out.summary, { ok: 4, failed: 0, unavailable: 0 });
+  assert.deepEqual(out.summary, { ok: 4, failed: 0, notCalled: 0, unavailable: 0 });
 });
 
 test("PM3: errors, unhealthy providers and a codex with no login are reported; the login is never started", async () => {
@@ -83,7 +83,7 @@ test("PM3: errors, unhealthy providers and a codex with no login are reported; t
   assert.match(out.unavailable.find((/** @type {any} */ u) => u.name === "codex").fix, /codex-login/);
   const g = out.results.find((/** @type {any} */ r) => r.name === "grok");
   assert.deepEqual([g.ok, g.errorKind, g.message.length <= 300, g.tokensIn], [false, "auth", true, null]);
-  assert.deepEqual(out.summary, { ok: 2, failed: 1, unavailable: 2 });
+  assert.deepEqual(out.summary, { ok: 2, failed: 1, notCalled: 0, unavailable: 2 });
 });
 
 test("PM5: a record on a provider that needs a login is reported, not called", async () => {
@@ -185,6 +185,7 @@ test("PM11: a spent host cap or a cancelled call sends nothing more", async () =
     const cancelled = await runPing({ registry: makeRegistry(providers), providers, config: cfg, probeHealth, askOne, startedAt: Date.now(), signal: ac.signal });
     assert.deepEqual(cancelled.results.map((/** @type {any} */ r) => r.errorKind), ["cancelled", "cancelled"]);
     assert.equal(calls.length, 0, "nothing billed");
+    assert.deepEqual(cancelled.summary, { ok: 0, failed: 0, notCalled: 2, unavailable: 0 });
   } finally {
     if (saved === undefined) delete process.env.MCP_TOOL_TIMEOUT; else process.env.MCP_TOOL_TIMEOUT = saved;
   }
@@ -282,6 +283,11 @@ test("PM16: a dispatched call that throws after a cancel or a spent cap keeps ca
   const c = afterCancel.results[0];
   assert.deepEqual([c.called, c.errorKind], [true, "cancelled"]);
   assert.match(c.message, /may still be billed/);
+  assert.match(c.message, /socket closed/, "the original error text is kept");
+  const ac2 = new AbortController();
+  const own = await runPing({ registry: makeRegistry(providers), providers, config: cfg, probeHealth, startedAt: Date.now(), signal: ac2.signal,
+    askOne: async () => { ac2.abort(); return { provider: "grok", model: "g", isError: true, errorKind: "unknown", retryable: false, message: "provider said no", ms: 3 }; } });
+  assert.deepEqual([own.results[0].errorKind, own.results[0].message], ["unknown", "provider said no"], "a returned provider error is not relabelled");
   const saved = process.env.MCP_TOOL_TIMEOUT;
   process.env.MCP_TOOL_TIMEOUT = "60000";
   try {

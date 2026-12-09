@@ -1,6 +1,6 @@
 ---
 name: doctor
-description: Check Deliberation's health - config, provider CLIs, sessions/debug, and path drift - and suggest fixes. Read-only; never changes anything.
+description: Check Deliberation's health - config, provider CLIs, sessions/debug, and path drift - and suggest fixes. Read-only; at the end it offers an optional billed ping of every model.
 allowed-tools: Bash, Read, AskUserQuestion, mcp__deliberation__doctor, mcp__deliberation__ping-models
 timeout: 1860000
 ---
