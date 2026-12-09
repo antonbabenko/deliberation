@@ -78,6 +78,7 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
     const t0 = Date.now();
     // One target that throws must not cost the user the other rows.
     const capStart = typeof startedAt === "number" ? startedAt : t0;
+    let dispatched = false;
     // A cancelled tool call, or one whose host cap is spent, sends nothing more. Checked first and
     // again after every await, so neither a failing resolver nor a slow probe can hide it.
     const stopped = () => (signal && signal.aborted
@@ -99,14 +100,14 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
       } else if (h.needsLogin === true) {
         r = { isError: true, errorKind: "auth", message: `no login yet: ${loginFix(p.name)}`, ms: 0 };
       } else {
+        dispatched = true;
         r = await askOne(p, { prompt: PING_PROMPT, context, signal, noLogin: true }, { logger, tool: "ping-models", startedAt });
       }
     } catch (e) {
       r = stopped() || { isError: true, errorKind: "unknown", message: String((e && /** @type {any} */ (e).message) || e), ms: Date.now() - t0 };
     }
     // A call that was running when the tool call was cancelled comes back as a timeout: say what happened.
-    const sent = r.ms > 0 || r.provenance !== undefined;
-    if (r.isError && r.errorKind === "timeout" && signal && signal.aborted) {
+    if (dispatched && r.isError && r.errorKind === "timeout" && signal && signal.aborted) {
       r = { ...r, errorKind: "cancelled", message: "aborted while running because the tool call was cancelled; it may still be billed" };
     }
     const reply = typeof r.text === "string" ? r.text.trim() : "";
@@ -121,7 +122,7 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
       ms: r.ms,
       ok: !r.isError,
       // false: never sent (cancelled or skipped while queued, provider down, no login), so not billed.
-      called: sent,
+      called: dispatched,
       ...(r.isError ? { errorKind: r.errorKind, message: String(r.message || "").slice(0, MAX_MESSAGE_CHARS) } : {}),
       // The deadline the attempt behind this row ran under, and what set it, as callProvider
       // recorded them (after a retry: the retry's). "host" = the host's tool-call cap.

@@ -259,6 +259,16 @@ test("PM14: without a host cap the model's own timeout is the deadline source; a
   assert.equal(res.results[0].errorKind, "cancelled");
 });
 
+test("PM15: a health re-check that throws reports called: false", async () => {
+  /** @type {any[]} */ const calls = [];
+  let probes = 0;
+  const cfg = validateConfig({ version: 1, providers: { codex: { enabled: false }, gemini: { enabled: false } } }, {}).resolved;
+  const grok = { ...fake("grok", calls), async health() { if (++probes > 1) { await new Promise((r) => setTimeout(r, 5)); throw new Error("probe failed"); } return { ok: true }; } };
+  const out = await ping(buildServer({ providers: [grok], getConfig: () => cfg }));
+  assert.deepEqual([out.results[0].ok, out.results[0].called, out.results[0].errorKind], [false, false, "unknown"]);
+  assert.equal(calls.length, 0);
+});
+
 test("PM4: pings skip the result cache, and a reply other than pong is flagged", async () => {
   /** @type {any[]} */ const calls = [];
   const cfg = validateConfig({ version: 1, providers: { codex: { enabled: false }, gemini: { enabled: false } } }, {}).resolved;
