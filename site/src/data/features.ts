@@ -179,7 +179,8 @@ ${tbl('Session settings, under the sessions key', ['Key', 'Default', 'What it co
 </ul>
 <p>${c('doctor')} is a read-only health check. Each finding has a status (${c('ok')}, ${c('warn')}, ${c('fail')}, ${c('info')}), a message and, where one exists, a fix. It makes no provider call and starts no login. Run it first when a provider is missing from ${c('panel')}.</p>
 <p>${c('ping-models')} is the live check that comes after: one short billed call (plus one retry on a transient error) to every model in ${c('ask-all')} or ${c('consensus')}, with its configured model, effort, timeout and ${c('maxTokens')}. It reports each model's status, time against its timeout, and tokens in and out, so a dead key, a model without access or a too-small ${c('maxTokens')} shows up before a real run.</p>
-<p>The debug log is off by default (${c('debug.enabled')}). It records one line per provider call and per consensus round, and never prompts, responses or issue descriptions.</p>`,
+<p>The debug log is off by default (${c('debug.enabled')}). It records one line per provider call and per consensus round, and never prompts, responses or issue descriptions.</p>
+<p>The problems log is off by default too (${c('debug.problems.enabled')}). It records each attachment a voice did not receive and each failed call, with the file path or the error message, so you can watch for failures a session did not show.</p>`,
     },
     {
       id: 'privacy',
@@ -191,6 +192,7 @@ ${tbl('What is on or off before you change anything', ['Setting', 'Default', 'Me
   [c('sessions.persist'), onOff('sessions.persist'), 'No run history on disk.'],
   [c('sessions.captureText'), onOff('sessions.captureText'), 'No response bodies stored, even with history on.'],
   [c('debug.enabled'), 'off', 'No latency and token log.'],
+  [c('debug.problems.enabled'), 'off', 'No log of skipped attachments and failed calls.'],
   [c('dashboard.enabled'), onOff('dashboard.enabled'), 'No run journal, no local page.'],
   [c('dashboard.capture'), d('dashboard.capture'), 'With the dashboard on, prompts and responses are still not journaled.'],
   [c('orientation.enabled'), onOff('orientation.enabled'), `Up to ${raw('orientation.maxFiles')} repo files and ${raw('orientation.maxBytes')} bytes (one of ${c('AGENTS.md')} or ${c('CLAUDE.md')}, manifests, ${c('README.md')}) are added to requests for the providers that cannot read your files: Grok, OpenRouter, Bedrock, Ollama, LM Studio and Gemini on an API key. Set it to ${c('false')} to stop this. Files you pass to ${c('/consensus')} for review go to the same providers either way.`],
@@ -209,7 +211,7 @@ ${tbl('Top-level sections', ['Section', 'Holds'], [
   [c('routing'), 'Fan-out cap and the timeout policy for parallel calls.'],
   [c('consensus'), 'Arbiter, round cap, quorum, blind vote, wall-time budget.'],
   [c('sessions'), 'Run history on disk.'],
-  [c('debug'), 'Latency, token and voting log.'],
+  [c('debug'), 'Latency, token and voting log, and the problems log.'],
   [c('orientation'), 'The repo files sent to providers that cannot read your files.'],
   [c('dashboard'), 'The local read-only dashboard.'],
 ])}
