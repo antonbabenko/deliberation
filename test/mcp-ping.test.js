@@ -165,6 +165,29 @@ test("PM10: a provider down at dispatch is not called; failed rows keep the conf
   assert.equal(calls.some((c) => c.name === "bedrock"), false);
 });
 
+test("PM11: a spent host cap or a cancelled call sends nothing more", async () => {
+  const { runPing } = require("../server/mcp/ping.js");
+  const { makeRegistry } = require("../core/registry.js");
+  /** @type {any[]} */ const calls = [];
+  const cfg = validateConfig({ version: 1, providers: { codex: { enabled: false }, gemini: { enabled: false } }, models: { a: { provider: "bedrock", model: "m" } } }, {}).resolved;
+  const providers = /** @type {any} */ ([fake("grok", calls), fake("bedrock", calls)]);
+  const probeHealth = async () => ({ unhealthy: new Map(), needsLogin: new Set() });
+  const askOne = async (/** @type {any} */ p, /** @type {any} */ req) => p.ask(req);
+  const saved = process.env.MCP_TOOL_TIMEOUT;
+  process.env.MCP_TOOL_TIMEOUT = "60000";
+  try {
+    const spent = await runPing({ registry: makeRegistry(providers), providers, config: cfg, probeHealth, askOne, startedAt: Date.now() - 59000 });
+    assert.deepEqual(spent.results.map((/** @type {any} */ r) => r.errorKind), ["skipped", "skipped"]);
+    const ac = new AbortController();
+    ac.abort();
+    const cancelled = await runPing({ registry: makeRegistry(providers), providers, config: cfg, probeHealth, askOne, startedAt: Date.now(), signal: ac.signal });
+    assert.deepEqual(cancelled.results.map((/** @type {any} */ r) => r.errorKind), ["cancelled", "cancelled"]);
+    assert.equal(calls.length, 0, "nothing billed");
+  } finally {
+    if (saved === undefined) delete process.env.MCP_TOOL_TIMEOUT; else process.env.MCP_TOOL_TIMEOUT = saved;
+  }
+});
+
 test("PM4: pings skip the result cache, and a reply other than pong is flagged", async () => {
   /** @type {any[]} */ const calls = [];
   const cfg = validateConfig({ version: 1, providers: { codex: { enabled: false }, gemini: { enabled: false } } }, {}).resolved;

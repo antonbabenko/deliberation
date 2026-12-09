@@ -5,7 +5,7 @@
 
 const { pinAlias } = require("../../core/registry.js");
 const { providerEnabled } = require("../../core/provider.js");
-const { remainingHostBudgetMs } = require("../../core/host-budget.js");
+const { remainingHostBudgetMs, hostBudgetMs: hostCapMs, HOST_BUDGET_MARGIN_MS, HOST_BUDGET_MIN_MS } = require("../../core/host-budget.js");
 
 const PING_PROMPT = "This is a connectivity check. Reply with exactly one word: pong";
 const MAX_MESSAGE_CHARS = 300;
@@ -16,6 +16,15 @@ const loginFix = (name) => (name.split(":")[0] === "codex" ? CODEX_LOGIN_FIX : "
 
 /** @typedef {import("../../core/types.js").Provider} Provider */
 
+/**
+ * True once the host's tool-call cap has less than the floor a call would be given left.
+ * remainingHostBudgetMs never reads below that floor, so it cannot say this itself.
+ * @param {number} capStart  the tool call's entry time
+ */
+function hostCapSpent(capStart) {
+  const cap = hostCapMs();
+  return cap !== null && cap - HOST_BUDGET_MARGIN_MS - (Date.now() - capStart) <= HOST_BUDGET_MIN_MS;
+}
 
 /**
  * @param {Object} deps
@@ -26,8 +35,9 @@ const loginFix = (name) => (name.split(":")[0] === "codex" ? CODEX_LOGIN_FIX : "
  * @param {(p: Provider, req: any, opts: any) => Promise<any>} deps.askOne
  * @param {any} [deps.logger]
  * @param {number} [deps.startedAt]
+ * @param {AbortSignal} [deps.signal]  the tool call's cancellation
  */
-async function runPing({ registry, providers, config, probeHealth, askOne, logger, startedAt }) {
+async function runPing({ registry, providers, config, probeHealth, askOne, logger, startedAt, signal }) {
   const { unhealthy, needsLogin } = await probeHealth(providers);
   const or = (config && config.openrouter) || {};
   /** @type {{name: string, reason: string, fix?: string}[]} */
@@ -71,15 +81,20 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
     try {
       settings = (p.resolveSettings && p.resolveSettings({ prompt: "", context })) || {};
       // Checked again right before the call: a provider that is down or needs a login now is never called.
-      const h = /** @type {any} */ (await p.health());
-      if (!(h && h.ok)) {
+      // A cancelled tool call, or one whose host cap is spent, sends nothing more (each call is billed).
+      const h = signal && signal.aborted ? null : hostCapSpent(capStart) ? null : /** @type {any} */ (await p.health());
+      if (signal && signal.aborted) {
+        r = { isError: true, errorKind: "cancelled", message: "not called: the tool call was cancelled", ms: 0 };
+      } else if (hostCapSpent(capStart)) {
+        r = { isError: true, errorKind: "skipped", message: "not called: the host tool-call cap (MCP_TOOL_TIMEOUT) was used up by the models before it on this provider", ms: 0 };
+      } else if (!(h && h.ok)) {
         r = { isError: true, errorKind: "unavailable", message: (h && h.reason) || "health check failed", ms: 0 };
       } else if (h.needsLogin === true) {
         r = { isError: true, errorKind: "auth", message: `no login yet: ${loginFix(p.name)}`, ms: 0 };
       } else {
         // The same clock callProvider fits the call to: its deadline is min(timeoutMs, this).
         hostBudgetMs = remainingHostBudgetMs(capStart);
-        r = await askOne(p, { prompt: PING_PROMPT, context }, { logger, tool: "ping-models", startedAt });
+        r = await askOne(p, { prompt: PING_PROMPT, context, signal }, { logger, tool: "ping-models", startedAt });
       }
     } catch (e) {
       r = { isError: true, errorKind: "unknown", message: String((e && /** @type {any} */ (e).message) || e), ms: Date.now() - t0 };

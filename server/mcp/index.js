@@ -1796,7 +1796,7 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
       return jsonResult(runAnalyze(args));
     }
     if (name === "ping-models") {
-      return jsonResult(await require("./ping.js").runPing({ registry, providers, config: dispatchConfig(), probeHealth, askOne, logger: currentLogger(), startedAt: toolStartedAt }));
+      return jsonResult(await require("./ping.js").runPing({ registry, providers, config: dispatchConfig(), probeHealth, askOne, logger: currentLogger(), startedAt: toolStartedAt, signal: req.signal }));
     }
     if (name === "doctor") {
       const paths = require("../../core/paths.js");
