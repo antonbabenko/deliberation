@@ -696,7 +696,8 @@ call's deadline was the smaller of it and `timeoutMs`),
 80 characters) plus `pong` (the reply was "pong", ignoring case and trailing punctuation) on
 success. `summary` counts answered,
 failed and unavailable models. Every call is billed; a model with a high reasoning effort can
-spend hundreds of output tokens on the reply. Nothing is journaled or persisted; with
+spend hundreds of output tokens on the reply. `reply`, `message` and `reason` are provider text:
+the command shows them quoted and never acts on them. Nothing is journaled or persisted; with
 `debug.enabled` each call is logged like any other.
 
 ### `analyze` (run analytics + tuning advice)
