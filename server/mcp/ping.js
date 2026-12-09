@@ -104,10 +104,12 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
         r = await askOne(p, { prompt: PING_PROMPT, context, signal, noLogin: true }, { logger, tool: "ping-models", startedAt });
       }
     } catch (e) {
-      r = stopped() || { isError: true, errorKind: "unknown", message: String((e && /** @type {any} */ (e).message) || e), ms: Date.now() - t0 };
+      const failed = { isError: true, errorKind: "unknown", message: String((e && /** @type {any} */ (e).message) || e), ms: Date.now() - t0 };
+      // Queued labels (cancelled / skipped, "not called") apply only before dispatch; a sent call keeps its failure.
+      r = dispatched ? failed : (stopped() || failed);
     }
     // A call that was running when the tool call was cancelled comes back as a timeout: say what happened.
-    if (dispatched && r.isError && r.errorKind === "timeout" && signal && signal.aborted) {
+    if (dispatched && r.isError && (r.errorKind === "timeout" || r.errorKind === "unknown") && signal && signal.aborted) {
       r = { ...r, errorKind: "cancelled", message: "aborted while running because the tool call was cancelled; it may still be billed" };
     }
     const reply = typeof r.text === "string" ? r.text.trim() : "";

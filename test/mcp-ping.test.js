@@ -269,6 +269,33 @@ test("PM15: a health re-check that throws reports called: false", async () => {
   assert.equal(calls.length, 0);
 });
 
+test("PM16: a dispatched call that throws after a cancel or a spent cap keeps called: true and is never labelled not-called", async () => {
+  const { runPing } = require("../server/mcp/ping.js");
+  const { makeRegistry } = require("../core/registry.js");
+  const cfg = validateConfig({ version: 1, providers: { codex: { enabled: false }, gemini: { enabled: false } } }, {}).resolved;
+  const grok = fake("grok", []);
+  const providers = /** @type {any} */ ([grok]);
+  const probeHealth = async () => ({ unhealthy: new Map(), needsLogin: new Set() });
+  const ac = new AbortController();
+  const afterCancel = await runPing({ registry: makeRegistry(providers), providers, config: cfg, probeHealth, startedAt: Date.now(), signal: ac.signal,
+    askOne: async () => { ac.abort(); throw new Error("socket closed"); } });
+  const c = afterCancel.results[0];
+  assert.deepEqual([c.called, c.errorKind], [true, "cancelled"]);
+  assert.match(c.message, /may still be billed/);
+  const saved = process.env.MCP_TOOL_TIMEOUT;
+  process.env.MCP_TOOL_TIMEOUT = "60000";
+  try {
+    const start = Date.now() - 50000;
+    const afterCap = await runPing({ registry: makeRegistry(providers), providers, config: cfg, probeHealth, startedAt: start,
+      askOne: async () => { await new Promise((r) => setTimeout(r, 4500)); throw new Error("socket closed"); } });
+    const k = afterCap.results[0];
+    assert.deepEqual([k.called, k.errorKind], [true, "unknown"], "a sent call is not relabelled skipped");
+    assert.doesNotMatch(k.message, /not called/);
+  } finally {
+    if (saved === undefined) delete process.env.MCP_TOOL_TIMEOUT; else process.env.MCP_TOOL_TIMEOUT = saved;
+  }
+});
+
 test("PM4: pings skip the result cache, and a reply other than pong is flagged", async () => {
   /** @type {any[]} */ const calls = [];
   const cfg = validateConfig({ version: 1, providers: { codex: { enabled: false }, gemini: { enabled: false } } }, {}).resolved;
