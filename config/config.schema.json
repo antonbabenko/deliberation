@@ -324,7 +324,7 @@
         },
         "problems": {
           "type": "object",
-          "description": "Opt-in problems log, independent of debug.enabled: one JSON line per attachment a voice did not receive (path and reason) and per failed provider call (errorKind, errorCode, message capped at 500 characters). Meant to be watched for failures a session did not show. Never records prompts or answers, but it does record file paths and provider error text, so it stays on local disk.",
+          "description": "Opt-in problems log, independent of debug.enabled: one JSON line per attachment a voice did not receive (path and reason) and per failed provider call (errorKind and errorCode only; provider error text is never written because it can echo the prompt). Meant to be watched for failures a session did not show. Never records prompts or answers, but it does record file paths, so it stays on local disk (file mode 0600).",
           "additionalProperties": false,
           "properties": {
             "enabled": {

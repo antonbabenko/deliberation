@@ -180,7 +180,7 @@ ${tbl('Session settings, under the sessions key', ['Key', 'Default', 'What it co
 <p>${c('doctor')} is a read-only health check. Each finding has a status (${c('ok')}, ${c('warn')}, ${c('fail')}, ${c('info')}), a message and, where one exists, a fix. It makes no provider call and starts no login. Run it first when a provider is missing from ${c('panel')}.</p>
 <p>${c('ping-models')} is the live check that comes after: one short billed call (plus one retry on a transient error) to every model in ${c('ask-all')} or ${c('consensus')}, with its configured model, effort, timeout and ${c('maxTokens')}. It reports each model's status, time against its timeout, and tokens in and out, so a dead key, a model without access or a too-small ${c('maxTokens')} shows up before a real run.</p>
 <p>The debug log is off by default (${c('debug.enabled')}). It records one line per provider call and per consensus round, and never prompts, responses or issue descriptions.</p>
-<p>The problems log is off by default too (${c('debug.problems.enabled')}). It records each attachment a voice did not receive and each failed call, with the file path or the error message, so you can watch for failures a session did not show.</p>`,
+<p>The problems log is off by default too (${c('debug.problems.enabled')}). It records each attachment a voice did not receive and each failed call, with the file path or the error kind, so you can watch for failures a session did not show.</p>`,
     },
     {
       id: 'privacy',

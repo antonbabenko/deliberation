@@ -47,7 +47,6 @@
  * @property {string} [kind]     // "problem" events only: "file_not_delivered" | "provider_error"
  * @property {string} [path]     // "problem" events only: the attachment path as the caller gave it
  * @property {string} [reason]   // "problem" events only: why the bridge did not deliver it
- * @property {string} [message]  // "problem" events only: the provider's error message, capped
  */
 
 /**
@@ -134,25 +133,25 @@ function composeLoggers(sinks) {
 }
 
 /**
- * Keys a problems-log record may carry. Unlike the metrics log it names the file and the
- * error, which is what makes it useful to read; it still never carries prompt or answer text.
+ * Keys a problems-log record may carry. Unlike the metrics log it names the file that was not
+ * delivered and why. It carries no provider error text: Codex echoes the prompt on stderr, so
+ * a message could hold prompt text no secret scrubber would catch.
  */
 const PROBLEM_KEYS = Object.freeze([
-  "event", "at", "kind", "tool", "provider", "model", "path", "reason", "errorKind", "errorCode", "message",
+  "event", "at", "kind", "tool", "provider", "model", "path", "reason", "errorKind", "errorCode",
   "runId", "configId", "callId",
 ]);
 
-/** Longest provider error message kept in a problems record. */
-const PROBLEM_MESSAGE_MAX = 500;
-
 /**
  * A file sink for `problem` events only (`debug.problems`): one JSON line per attachment a
- * voice did not receive and per failed provider call. Other events are ignored. Never throws.
+ * voice did not receive and per failed provider call (kind and code only). Other events are
+ * ignored. Never throws.
  * @param {string} path  absolute path to the JSONL problems log
  * @returns {Logger}
  */
 function createProblemLogger(path) {
   const fs = require("node:fs");
+  let tightened = false;
   return {
     logEvent(event) {
       if (!event || event.event !== "problem") return;
@@ -161,13 +160,10 @@ function createProblemLogger(path) {
         const out = {};
         const src = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (event));
         for (const k of PROBLEM_KEYS) if (src[k] !== undefined) out[k] = src[k];
-        if (typeof out.message === "string") {
-          // Error bodies can echo a key or request text: scrub before capping, so a cut cannot split a secret past the scrubber.
-          const msg = require("./sessions.js").scrubSecrets(out.message);
-          out.message = msg.length > PROBLEM_MESSAGE_MAX ? msg.slice(0, PROBLEM_MESSAGE_MAX) + "..." : msg;
-        }
         fs.mkdirSync(require("node:path").dirname(path), { recursive: true, mode: 0o700 });
         fs.appendFileSync(path, JSON.stringify(out) + "\n", { mode: 0o600 });
+        // `mode` applies only when the file is created; tighten a pre-existing one once.
+        if (!tightened) { tightened = true; try { fs.chmodSync(path, 0o600); } catch { /* best effort */ } }
       } catch {
         // Never throw from logging.
       }

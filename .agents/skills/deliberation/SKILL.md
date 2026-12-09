@@ -91,7 +91,8 @@ Fan-out and single-provider:
   voice's verdict is parsed from; the standalone OpenRouter and Grok tools add one bounded
   trailing line, `[attachments not delivered: ...]`, to their content text. On `ask-all`,
   `ask-one`, `consensus` and the expert tools, a relative `files` path resolves under `cwd`
-  and an absolute path is read where it is, so the HTTP providers get the same files that
+  and an absolute path is read where it is (unless it is a symlink pointing out of its own
+  folder), so the HTTP providers get the same files that
   Codex and Gemini read from disk. `ask-all` also lists each voice that answered without some
   of its files in a top-level `warnings[]`.
 - `panel` - return the exact provider names `ask-all` would dispatch for the current
@@ -256,11 +257,11 @@ These apply to every MCP host, not just Claude Code:
   OFF by default.
 - **Problems log** - set `"debug": { "problems": { "enabled": true } }` to append one JSON
   line per attachment a voice did not receive (path and reason) and per failed provider
-  call (`errorKind`, `errorCode`, message capped at 500 characters) to
+  call (`errorKind`, `errorCode`; no error text, which can echo the prompt) to
   `<XDG cache>/deliberation/problems.jsonl` (override with `debug.problems.path` or
   `DELIBERATION_PROBLEMS_LOG`). It works without `debug.enabled`, so you can watch it, for
   example with `tail -f`, for failures a session did not show. It never records prompts or
-  answers, but it does record file paths and error text. OFF by default. The standalone
+  answers, but it does record file paths. OFF by default. The standalone
   bridge tools (`openrouter`, `grok`, `gemini`) do not write it.
 - **Dashboard** - set `"dashboard": { "enabled": true }` in `config.json` to journal every
   run to `<XDG cache>/deliberation/runs/` (override with `DELIBERATION_RUNS`), then run

@@ -644,14 +644,16 @@ overrides it; `debug.problems.path` overrides both). It does not need `debug.ena
 | `kind` | When | Extra keys |
 |---|---|---|
 | `file_not_delivered` | one per `fileNotes` row of a result: an attachment the voice's bridge skipped | `path`, `reason` |
-| `provider_error` | the call (or a retried attempt) failed | `errorKind`, `errorCode`, `message` (first 500 characters) |
+| `provider_error` | the call (or a retried attempt) failed | `errorKind`, `errorCode` |
 
 Every record also has `at`, `tool`, `provider`, `model` and the run ids. The sink
-(`createProblemLogger`) keeps only those keys (`PROBLEM_KEYS`), runs `message` through the
-session store's secret scrubber before the cap, creates the directory (mode 0700) and the
-file (mode 0600), and never throws. Invalid `debug.problems` values soft-degrade with a
-warning, like `debug.enabled`. Unlike the metrics log it records file paths and provider error text, so it
-is opt-in and stays on local disk; prompts and answers never reach it. The metrics log
+(`createProblemLogger`) keeps only those keys (`PROBLEM_KEYS`), creates the directory (mode
+0700) and the file (mode 0600, and tightens an existing file to 0600 on its first write), and
+never throws. Invalid `debug.problems` values soft-degrade with a warning, like
+`debug.enabled`. It records no provider error text: Codex echoes the whole prompt on stderr,
+so a message could carry prompt text that no secret scrubber catches. For the error text of
+a failed call, use the dashboard journal with `dashboard.capture: "content"`. Unlike the
+metrics log it records file paths, so it is opt-in. The metrics log
 ignores `problem` events. The live notification sink sends them at level `warning`. A
 cached result emits none. Standalone bridge tools (`openrouter`, `grok`, `gemini`) do not
 write it.
@@ -926,10 +928,11 @@ first-root-wins for relative entries) or, when `roots` is omitted, against `cwd`
 path that resolves outside every declared root is refused (no exfiltration); symlinks
 that escape via `realpath` are also refused. On the unified server (`ask-all`, `ask-one`,
 `consensus`, the expert tools) there is no `roots` argument: `core/file-roots.js` uses
-`cwd` plus the folder of each absolute `path` and each absolute `dir`, for Grok and for the
-OpenAI-compatible providers (OpenRouter, Bedrock, Ollama, LM Studio). Relative entries
-resolve only under `cwd` (the bridges' `relativeRoots` option), never under a folder added
-for an absolute entry. The host picks `cwd`
+`cwd`, each absolute `path` as a root for that file alone, and each absolute `dir`, for Grok
+and for the OpenAI-compatible providers (OpenRouter, Bedrock, Ollama, LM Studio). An absolute
+path whose real target (symlinks followed) leaves its own folder is not a root, so it is
+refused. Relative entries resolve only under `cwd` (the bridges' `relativeRoots` option).
+The OpenRouter bridge skips a non-regular file (a FIFO or device) instead of reading it. The host picks `cwd`
 too, so containing an absolute path to `cwd` protected nothing; it only dropped files the
 host asked for from the inline voices while Codex and Gemini read them from disk. An oversize file (>48 MB) returns
 `file-too-large`.

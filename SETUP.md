@@ -151,8 +151,8 @@ outcomes - never prompts, responses, or issue text. Useful for debugging slow ru
 line per attachment a voice did not receive and per failed provider call to
 `<XDG cache>/deliberation/problems.jsonl` (override with `debug.problems.path` or
 `DELIBERATION_PROBLEMS_LOG`). Each line names the tool, provider, model and either the file
-path with the reason it was skipped, or the error kind and message (capped at 500
-characters). Watch it to catch failures a session did not report:
+path with the reason it was skipped, or the error kind and code (no error text, which can
+echo the prompt). Watch it to catch failures a session did not report:
 
 ```json
 "debug": { "problems": { "enabled": true } }

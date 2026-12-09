@@ -240,7 +240,8 @@ function logProblems(logger, tool, r) {
       logger.logEvent({ ...base, at: Date.now(), kind: "file_not_delivered", path: n && n.path, reason: n && n.reason });
     }
     if (r.isError) {
-      logger.logEvent({ ...base, at: Date.now(), kind: "provider_error", errorKind: r.errorKind, errorCode: r.transportCode, message: r.message });
+      // No message: Codex echoes the prompt on stderr, and this log must never hold prompt text.
+      logger.logEvent({ ...base, at: Date.now(), kind: "provider_error", errorKind: r.errorKind, errorCode: r.transportCode });
     }
   } catch { /* logging must never break a call */ }
 }

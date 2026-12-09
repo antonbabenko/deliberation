@@ -85,6 +85,8 @@ function inlineFiles(files, opts = {}) {
     } else {
       let st;
       try { st = fs.statSync(abs); } catch (e) { row(entry, p, false, `skipped (stat error: ${e.message})`); return; }
+      // A FIFO or device would block the synchronous read below.
+      if (!st.isFile()) { row(entry, p, false, "skipped (not a regular file)"); return; }
       if (st.size > perFileCap) { row(entry, p, false, `skipped (${st.size} bytes > per-file cap ${perFileCap})`); return; }
       try { buf = fs.readFileSync(abs); } catch (e) { row(entry, p, false, `skipped (read error: ${e.message})`); return; }
     }
