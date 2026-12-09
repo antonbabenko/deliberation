@@ -1,3 +1,10 @@
+## [4.10.0](https://github.com/antonbabenko/deliberation/compare/v4.9.1...v4.10.0) (2026-12-09)
+
+
+### Features
+
+* add ping-models tool and /deliberation:ping-models command ([#322](https://github.com/antonbabenko/deliberation/issues/322)) ([ab5aa06](https://github.com/antonbabenko/deliberation/commit/ab5aa06559177de78c698e803aca4ea708c36959))
+
 ## [4.9.1](https://github.com/antonbabenko/deliberation/compare/v4.9.0...v4.9.1) (2026-12-09)
 
 
@@ -25,11 +32,4 @@
 ### Features
 
 * let file-blind consensus voices read the files under review ([#316](https://github.com/antonbabenko/deliberation/issues/316)) ([0f4451d](https://github.com/antonbabenko/deliberation/commit/0f4451d3f3a5d6c83b0cd96c2a000707180ecdb2))
-
-## [4.7.1](https://github.com/antonbabenko/deliberation/compare/v4.7.0...v4.7.1) (2026-12-06)
-
-
-### Bug Fixes
-
-* close the Bedrock consensus-review findings ([#313](https://github.com/antonbabenko/deliberation/issues/313)) ([e83b0c0](https://github.com/antonbabenko/deliberation/commit/e83b0c0696944cf2e0499a15bd84452276cc3903)), closes [#310](https://github.com/antonbabenko/deliberation/issues/310)
 
