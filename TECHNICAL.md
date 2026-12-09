@@ -683,15 +683,17 @@ turn the check into a rate-limit failure.
 
 A provider whose health probe fails is listed in `unavailable` with the reason; a CLI with no
 login yet (codex, or any record on a provider that reports one) is listed there too and is
-never called, so a ping never starts a login. Health is checked again right before each
+never called, and every call carries `noLogin`, so even a spent Codex login that passes the
+stat-only probe is reported, not replaced: a ping never starts a login. Health is checked again right before each
 call: a provider that is down then gets an `unavailable` row, one that needs a login an `auth`
 row, and neither is called. A failed row shows the configured reasoning effort when the error
 carries none. Records of a disabled provider are skipped even if they reach the list.
 
 Each row of `results` has `name`, `context`, `model`, `reasoningEffort`, `timeoutMs`,
 `maxTokens`, `ms`, `ok`, `errorKind` and `message` (cut to 300 characters) on failure,  `hostBudgetMs`
-(what was left of the host's tool-call cap when the call started, `null` without a cap; the
-call's deadline was the smaller of it and `timeoutMs`),
+(what was left of the host's tool-call cap when the attempt that produced the row started, so
+after a retry it is the retry's budget; `null` without a cap; that attempt's deadline was the
+smaller of it and `timeoutMs`),
 `tokensIn` / `tokensOut` (`null` for CLI providers, which report no usage), and `reply` (cut to
 80 characters) plus `pong` (the reply was "pong", ignoring case, with at most one trailing `.` or `!`) on
 success. `summary` counts answered,

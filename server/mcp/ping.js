@@ -95,7 +95,13 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
       } else {
         // The same clock callProvider fits the call to: its deadline is min(timeoutMs, this).
         hostBudgetMs = remainingHostBudgetMs(capStart);
-        r = await askOne(p, { prompt: PING_PROMPT, context, signal }, { logger, tool: "ping-models", startedAt });
+        r = await askOne(p, { prompt: PING_PROMPT, context, signal, noLogin: true }, { logger, tool: "ping-models", startedAt });
+        // A retry starts later than the first attempt: report the budget at the start of the
+        // attempt that produced this result (its own ms), which is what its deadline was fitted to.
+        if (hostBudgetMs !== null && typeof r.ms === "number") {
+          const end = Date.now();
+          hostBudgetMs = Math.min(hostBudgetMs, /** @type {number} */ (remainingHostBudgetMs(capStart, process.env, () => end - r.ms)));
+        }
       }
     } catch (e) {
       r = { isError: true, errorKind: "unknown", message: String((e && /** @type {any} */ (e).message) || e), ms: Date.now() - t0 };

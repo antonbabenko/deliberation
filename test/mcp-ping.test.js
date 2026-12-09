@@ -212,6 +212,28 @@ test("PM12: notifications/cancelled during a ping aborts the running call and le
   assert.equal(out.results.find((/** @type {any} */ r) => r.name === "bedrock:b").errorKind, "cancelled");
 });
 
+test("PM13: every ping carries noLogin; after a retry the row reports the retry's host budget", async () => {
+  /** @type {any[]} */ const calls = [];
+  const cfg = validateConfig({ version: 1, providers: { codex: { enabled: false }, gemini: { enabled: false } } }, {}).resolved;
+  let n = 0;
+  const grok = { ...fake("grok", calls), async ask(/** @type {any} */ req) {
+    calls.push({ name: "grok", req });
+    n++;
+    if (n === 1) { await new Promise((r) => setTimeout(r, 1200)); return { provider: "grok", model: "g", isError: true, errorKind: "network", retryable: true, message: "reset", ms: 1200 }; }
+    return { provider: "grok", model: "g", isError: true, errorKind: "timeout", retryable: false, message: "timed out", ms: 5 };
+  } };
+  const saved = process.env.MCP_TOOL_TIMEOUT;
+  process.env.MCP_TOOL_TIMEOUT = "60000";
+  try {
+    const out = await ping(buildServer({ providers: [grok], getConfig: () => cfg }));
+    assert.ok(calls.every((c) => c.req.noLogin === true), "noLogin on every call");
+    assert.equal(calls.length, 2, "transient error retried once");
+    assert.ok(out.results[0].hostBudgetMs <= 55000 - 1200, "budget is the retry's, not the first attempt's");
+  } finally {
+    if (saved === undefined) delete process.env.MCP_TOOL_TIMEOUT; else process.env.MCP_TOOL_TIMEOUT = saved;
+  }
+});
+
 test("PM4: pings skip the result cache, and a reply other than pong is flagged", async () => {
   /** @type {any[]} */ const calls = [];
   const cfg = validateConfig({ version: 1, providers: { codex: { enabled: false }, gemini: { enabled: false } } }, {}).resolved;

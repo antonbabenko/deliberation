@@ -741,13 +741,15 @@ function makeCodexProvider(opts = {}) {
     },
     async ask(req) {
       const started = Date.now();
-      if (deviceLogin && !codexHasAuth({ env })) {
+      // req.noLogin (ping-models): report the missing or spent login, never start one.
+      const mayLogin = deviceLogin && req.noLogin !== true;
+      if (mayLogin && !codexHasAuth({ env })) {
         const blocked = await signIn(req, started);
         if (blocked) return /** @type {any} */ (blocked);
         return /** @type {any} */ ((await runOnce(afterWait(req, started), started)).result);
       }
       const first = await runOnce(req, started);
-      if (!(deviceLogin && first.refreshLine)) return /** @type {any} */ (first.result);
+      if (!(mayLogin && first.refreshLine)) return /** @type {any} */ (first.result);
       // A spent login (a copied auth.json that another machine refreshed first): replace it, retry once.
       const blocked = await signIn(req, started, first.refreshLine);
       if (blocked) return /** @type {any} */ (blocked);

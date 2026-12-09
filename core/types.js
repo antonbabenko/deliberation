@@ -28,6 +28,7 @@
 /**
  * @typedef {Object} DelegationRequest
  * @property {AbortSignal} [signal]
+ * @property {boolean} [noLogin]  never start a device login on this call (ping-models); a missing or spent login is reported
  * @property {string} [timeoutPolicy]
  * @property {string} [tool]
  * @property {number} [deadlineAt]
