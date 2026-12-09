@@ -209,6 +209,9 @@ test("PM12: notifications/cancelled during a ping aborts the running call and le
   await srv.handle({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 7 } });
   const out = JSON.parse((await pending).result.content[0].text);
   assert.equal(sawAbort, true, "running call got the abort");
+  const a = out.results.find((/** @type {any} */ r) => r.name === "bedrock:a");
+  assert.deepEqual([a.errorKind, a.called], ["cancelled", true], "the running call is reported as cancelled and sent");
+  assert.equal(out.results.find((/** @type {any} */ r) => r.name === "bedrock:b").called, false, "the queued one was never sent");
   assert.equal(calls.length, 1, "second model never called");
   assert.equal(out.results.find((/** @type {any} */ r) => r.name === "bedrock:b").errorKind, "cancelled");
 });

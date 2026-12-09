@@ -63,9 +63,9 @@ when one applies:
   the model's own timeout; raise `providers.<name>.timeout` or the record's `timeout`. Anything
   else: say which, without a fix.
 - `skipped`: the host cap was used up by the models queued before it on that provider; it was
-  not called and not billed. `cancelled`: the tool call was cancelled before its turn, so it
-  was not called. (A call already running when the tool call is cancelled is aborted, but may
-  still be billed.)
+  not called and not billed. `cancelled`: the tool call was cancelled. With `called: false` the
+  model was still queued and was never sent; with `called: true` its call was running, was
+  aborted, and may still be billed.
 - `parse` naming `finish_reason: length`: raise the record's `maxTokens` (or
   `providers.bedrock.defaults.maxTokens`) or lower its reasoning effort.
 - `rate-limit`: the provider's quota; wait for its reset.

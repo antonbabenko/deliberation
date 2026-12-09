@@ -41,7 +41,7 @@ skipped unless you pass `--demo`.
 
 To check every configured model later (model records included, with time against timeout and
 tokens in and out), run `/deliberation:ping-models` in Claude Code or call the `ping-models`
-MCP tool. It sends one short billed call per model.
+MCP tool. It sends one short billed call per model, plus one retry on a transient error.
 
 ## OpenRouter config
 

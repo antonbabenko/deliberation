@@ -104,6 +104,11 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
     } catch (e) {
       r = stopped() || { isError: true, errorKind: "unknown", message: String((e && /** @type {any} */ (e).message) || e), ms: Date.now() - t0 };
     }
+    // A call that was running when the tool call was cancelled comes back as a timeout: say what happened.
+    const sent = r.ms > 0 || r.provenance !== undefined;
+    if (r.isError && r.errorKind === "timeout" && signal && signal.aborted) {
+      r = { ...r, errorKind: "cancelled", message: "aborted while running because the tool call was cancelled; it may still be billed" };
+    }
     const reply = typeof r.text === "string" ? r.text.trim() : "";
     return {
       name: p.name,
@@ -115,6 +120,8 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
       maxTokens: typeof settings.maxTokens === "number" ? settings.maxTokens : null,
       ms: r.ms,
       ok: !r.isError,
+      // false: never sent (cancelled or skipped while queued, provider down, no login), so not billed.
+      called: sent,
       ...(r.isError ? { errorKind: r.errorKind, message: String(r.message || "").slice(0, MAX_MESSAGE_CHARS) } : {}),
       // The deadline the attempt behind this row ran under, and what set it, as callProvider
       // recorded them (after a retry: the retry's). "host" = the host's tool-call cap.

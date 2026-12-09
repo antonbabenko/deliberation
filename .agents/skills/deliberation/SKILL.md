@@ -149,7 +149,7 @@ Fan-out and single-provider:
   `timeoutMs`, `maxTokens`, `ms`, `ok`, `errorKind`/`message` on failure, `deadlineMs` and
   `deadlineSource` (the deadline the call ran under and what set it: `own`, `host`, `outer` or
   `shared`), `tokensIn` /
-  `tokensOut` and `reply`/`pong` on success. A CLI with no login is listed as unavailable and
+  `tokensOut`, `called` (whether a request was sent) and `reply`/`pong` on success. A CLI with no login is listed as unavailable and
   never logged in. A queued model is not called once the tool call is cancelled or the host
   cap is spent (`errorKind` `cancelled` / `skipped`). Providers run in parallel, models on one provider one at a time. Billed: one
   call per model, plus one retry on a transient error.
