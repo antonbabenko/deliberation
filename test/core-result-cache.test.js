@@ -126,8 +126,10 @@ test("C10: a provider that REJECTS yields a logged error result, never a throw",
   const r = /** @type {any} */ (await askOne(thrower, { prompt: "q" }, { logger: { logEvent: (/** @type {any} */ e) => events.push(e) } }));
   assert.equal(r.isError, true);
   assert.equal(r.errorKind, "unknown");
-  assert.equal(events.length, 1, "the thrown failure must still emit a provider_result event");
-  assert.equal(events[0].isError, true);
+  const results = events.filter((e) => e.event === "provider_result");
+  assert.equal(results.length, 1, "the thrown failure must still emit a provider_result event");
+  assert.equal(results[0].isError, true);
+  assert.equal(events.filter((e) => e.event === "problem" && e.kind === "provider_error").length, 1);
 });
 
 test("C11: keyFor separates ask and consensus contexts (prevents low-effort consensus polluting ask)", async () => {

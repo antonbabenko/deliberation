@@ -627,7 +627,7 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
   // flag or path changes (hot-reload). Returns NULL_LOGGER when debug is off, so
   // the orchestrate call sites can always pass `logger` unconditionally.
   const debugLog = require("../../core/debug-log.js");
-  const { resolveDebugLogPath } = require("../../core/paths.js");
+  const { resolveDebugLogPath, resolveProblemsLogPath } = require("../../core/paths.js");
   /** @type {{key:string, logger:import("../../core/debug-log.js").Logger}} */
   let _fileCache = { key: "", logger: debugLog.NULL_LOGGER };
   /** Build (or reuse) the file sink for the current config. NULL when debug off. */
@@ -640,6 +640,17 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
     return _fileCache.logger;
   }
 
+  /** @type {{key:string, logger:import("../../core/debug-log.js").Logger}} */
+  let _problemCache = { key: "", logger: debugLog.NULL_LOGGER };
+  /** Problems log sink (`debug.problems.enabled`), independent of `debug.enabled`. */
+  function problemSink() {
+    const pr = ((getConfig() || {}).debug || {}).problems || {};
+    if (!pr.enabled) { _problemCache = { key: "", logger: debugLog.NULL_LOGGER }; return debugLog.NULL_LOGGER; }
+    const path = (typeof pr.path === "string" && pr.path) || resolveProblemsLogPath();
+    if (_problemCache.key !== path) _problemCache = { key: path, logger: debugLog.createProblemLogger(path) };
+    return _problemCache.logger;
+  }
+
   // Phase 4 spike: live MCP-notification sink. Emits a `notifications/message`
   // (spec: server/utilities/logging) per core event so the host can render
   // per-provider progress DURING the one blocking tool call. Syslog levels;
@@ -650,12 +661,13 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
   const notifySink = {
     /** @param {import("../../core/debug-log.js").DebugEvent} e */
     logEvent(e) {
-      if (LEVEL_RANK.info < LEVEL_RANK[notifyMinLevel]) return; // client raised the bar
+      const level = e.event === "problem" ? "warning" : "info";
+      if (LEVEL_RANK[level] < LEVEL_RANK[notifyMinLevel]) return; // client raised the bar
       try {
         sendNotify("notifications/message", {
-          level: "info",
+          level,
           logger: "deliberation",
-          data: { event: e.event, tool: e.tool, provider: e.provider, providerLabel:e.provider?require('../../core/display.js').providerLabel(e.provider):undefined,duration:require('../../core/display.js').formatDuration(e.ms),ms: e.ms, round: e.round, verdict: e.verdict, isError: e.isError, errorKind: e.errorKind },
+          data: { event: e.event, kind: e.kind, tool: e.tool, provider: e.provider, providerLabel:e.provider?require('../../core/display.js').providerLabel(e.provider):undefined,duration:require('../../core/display.js').formatDuration(e.ms),ms: e.ms, round: e.round, verdict: e.verdict, isError: e.isError, errorKind: e.errorKind },
         });
       } catch { /* notifications must never break a call */ }
     },
@@ -667,7 +679,7 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
   }
   /** Composite logger: file sink (when debug on) + live notification sink (always). */
   function currentLogger() {
-    const sink=debugLog.composeLoggers([fileSink(), notifySink]);
+    const sink=debugLog.composeLoggers([fileSink(), problemSink(), notifySink]);
     const ctx=runContext.getStore();
     return {logEvent(/** @type {any} */ event){sink.logEvent({...event,...(ctx?{configId:ctx.configId,activationId:ctx.activationId,runtimeId:ctx.runtimeId,runId:ctx.runId,runStartedAt:ctx.startedAt}: {})});}};
   }
@@ -907,6 +919,19 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
   }
 
   /**
+   * One warning per voice that answered without some of its attachments, so the host sees
+   * it next to the results instead of only inside each result's `fileNotes`.
+   * @param {any[]} results
+   * @returns {{warnings?: string[]}}
+   */
+  function fileWarnings(results) {
+    const { undeliveredSummary } = require("../../core/review-files.js");
+    const warnings = results.filter((r) => r && !r.isError && Array.isArray(r.fileNotes) && r.fileNotes.length)
+      .map((r) => `${r.provider} answered without: ${undeliveredSummary(r.fileNotes)}`);
+    return warnings.length ? { warnings } : {};
+  }
+
+  /**
    * Run the ask-all fan-out. Returns the response payload plus the parts needed
    * to persist a record. Shared by the ask-all tool and session-revisit.
    * @param {DelegationRequest} req
@@ -923,7 +948,7 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
     const results = await askAll(selected, withPersona(req, expert), { logger: lg, tool: "ask-all", cache: opts.noCache ? undefined : resultCache, orientationFiles: orient(req), startedAt: opts.startedAt, trace: trace && { ...trace, role: "peer" } });
     endRun(trace, { status: fanoutStatus(results) });
     return {
-      payload: { results, omitted, unavailable },
+      payload: { results, omitted, unavailable, ...fileWarnings(results) },
       parts: { opinions: results, blindVerdict: null, verdict: null, arbiter: null, warnings: [] },
     };
   }

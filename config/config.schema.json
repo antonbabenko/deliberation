@@ -321,6 +321,22 @@
         "path": {
           "type": "string",
           "description": "Absolute path to the JSONL debug log file. When omitted, defaults to <cache>/deliberation/debug.jsonl (override via DELIBERATION_DEBUG_LOG)."
+        },
+        "problems": {
+          "type": "object",
+          "description": "Opt-in problems log, independent of debug.enabled: one JSON line per attachment a voice did not receive (path and reason) and per failed provider call (errorKind and errorCode only; provider error text is never written because it can echo the prompt). Meant to be watched for failures a session did not show. Never records prompts or answers, but it does record file paths, so it stays on local disk (file mode 0600).",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false,
+              "description": "Write the problems log. Default OFF."
+            },
+            "path": {
+              "type": "string",
+              "description": "Absolute path to the JSONL problems log. When omitted, defaults to <cache>/deliberation/problems.jsonl (override via DELIBERATION_PROBLEMS_LOG)."
+            }
+          }
         }
       }
     }

@@ -6,6 +6,7 @@ const path = require("node:path");
 const glob = require("../grok/glob.js");
 const { readHead, isValidHeadBytes } = require("../../core/head-read.js");
 const { REVIEW_BLOCK } = require("../../core/review-files.js");
+const { ENTRY_ROOTS } = require("../../core/file-roots.js");
 
 const DEFAULT_PER_FILE_CAP = Number(process.env.OPENROUTER_INLINE_MAX_BYTES) > 0
   ? Math.floor(Number(process.env.OPENROUTER_INLINE_MAX_BYTES)) : 256 * 1024;
@@ -33,8 +34,11 @@ function isProbablyText(buf) {
   return np / slice.length < 0.05;
 }
 
-function resolveUnderRoots(p, roots) {
+// `entryRoots` (optional): roots for THIS entry only, set by the unified server on absolute
+// entries (core/file-roots.js), so one entry never widens what another may reach.
+function resolveUnderRoots(p, roots, entryRoots) {
   const isAbs = path.isAbsolute(p);
+  if (Array.isArray(entryRoots) && entryRoots.length) roots = [...roots, ...entryRoots];
   for (const root of roots) {
     const abs = isAbs ? p : path.join(root, p);
     try {
@@ -82,6 +86,8 @@ function inlineFiles(files, opts = {}) {
     } else {
       let st;
       try { st = fs.statSync(abs); } catch (e) { row(entry, p, false, `skipped (stat error: ${e.message})`); return; }
+      // A FIFO or device would block the synchronous read below.
+      if (!st.isFile()) { row(entry, p, false, "skipped (not a regular file)"); return; }
       if (st.size > perFileCap) { row(entry, p, false, `skipped (${st.size} bytes > per-file cap ${perFileCap})`); return; }
       try { buf = fs.readFileSync(abs); } catch (e) { row(entry, p, false, `skipped (read error: ${e.message})`); return; }
     }
@@ -103,11 +109,11 @@ function inlineFiles(files, opts = {}) {
       if (buf.length > perFileCap) { row(entry, entry.path, false, `skipped (${buf.length} bytes > per-file cap ${perFileCap})`); continue; }
       addBuf(entry, entry.path, entry.path, buf, true);
     } else if (entry.path) {
-      const abs = resolveUnderRoots(entry.path, roots);
+      const abs = resolveUnderRoots(entry.path, roots, entry[ENTRY_ROOTS]);
       if (!abs) { row(entry, entry.path, false, "skipped (not found under roots)"); continue; }
       addFile(entry, abs, entry.path, path.basename(entry.path), entry.headBytes);
     } else if (entry.dir) {
-      const absDir = resolveUnderRoots(entry.dir, roots);
+      const absDir = resolveUnderRoots(entry.dir, roots, entry[ENTRY_ROOTS]);
       if (!absDir) { row(entry, entry.dir, false, "skipped (dir not found under roots)"); continue; }
       const exclude = entry.excludeReset === true ? (entry.exclude || []) : [...DEFAULT_EXCLUDE, ...(entry.exclude || [])];
       let walked;

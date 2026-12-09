@@ -204,6 +204,19 @@ function resolveDebugLogPath(opts) {
 }
 
 /**
+ * Resolve the problems log path (`debug.problems`): `DELIBERATION_PROBLEMS_LOG`, else
+ * `<cache>/deliberation/problems.jsonl`.
+ * @param {ResolveOptions} [opts]
+ * @returns {string}
+ */
+function resolveProblemsLogPath(opts) {
+  const { home, env, platform } = resolveInjection(opts);
+  const override = env.DELIBERATION_PROBLEMS_LOG;
+  if (typeof override === "string" && override.length > 0) return override;
+  return path.join(canonicalCacheDir(home, env, platform), "problems.jsonl");
+}
+
+/**
  * Resolve the absolute path to the run journal DIR the dashboard/journal
  * writer should use (core/journal.js, per-run <runId>.jsonl files).
  *
@@ -247,6 +260,7 @@ module.exports = {
   resolveGrokCachePath,
   resolveSessionsDir,
   resolveDebugLogPath,
+  resolveProblemsLogPath,
   resolveRunsDir,
   resolveDashboardStatePath,
 };

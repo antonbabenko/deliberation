@@ -147,6 +147,17 @@ round to `<XDG cache>/deliberation/debug.jsonl` (override with `debug.path` or
 `DELIBERATION_DEBUG_LOG`): latency, reasoning effort, HTTP token usage, and voting/approval
 outcomes - never prompts, responses, or issue text. Useful for debugging slow runs.
 
+`debug.problems.enabled` (default `false`, independent of `debug.enabled`) appends one JSON
+line per attachment a voice did not receive and per failed provider call to
+`<XDG cache>/deliberation/problems.jsonl` (override with `debug.problems.path` or
+`DELIBERATION_PROBLEMS_LOG`). Each line names the tool, provider, model and either the file
+path with the reason it was skipped, or the error kind and code (no error text, which can
+echo the prompt). Watch it to catch failures a session did not report:
+
+```json
+"debug": { "problems": { "enabled": true } }
+```
+
 ### Local providers (Ollama & LM Studio)
 
 Deliberation supports local model inference through Ollama and LM Studio

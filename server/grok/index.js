@@ -32,6 +32,7 @@
 
 const crypto = require("node:crypto");
 const path = require("node:path");
+const { ENTRY_ROOTS } = require("../../core/file-roots.js");
 const { stat, readFile } = require("node:fs/promises");
 
 const DEFAULT_MODEL = process.env.GROK_DEFAULT_MODEL || "grok-4.6";
@@ -400,7 +401,7 @@ function shouldInline(buf, mode) {
 // Set XAI_DISABLE_FILE_CACHE=1 to bypass the cache layer entirely.
 // `mode` controls inline-vs-upload (see shouldInline). Inline refs skip the
 // Files API entirely and are emitted as input_text by turnsToInput.
-async function uploadFile({ filePath, filename, apiKey, apiBase, ttl, roots, cwd, fetchImpl, cacheFile, mode, headBytes, hostBudgetRemainingMs, signal }) {
+async function uploadFile({ filePath, filename, apiKey, apiBase, ttl, roots, entryRoots, cwd, fetchImpl, cacheFile, mode, headBytes, hostBudgetRemainingMs, signal }) {
   if (!isNonEmptyString(apiKey)) {
     const e = new Error("XAI_API_KEY is not set; cannot upload files.");
     e.code = "missing-auth";
@@ -415,7 +416,7 @@ async function uploadFile({ filePath, filename, apiKey, apiBase, ttl, roots, cwd
 
   let resolved;
   try {
-    resolved = resolvePathUnderRoots(filePath.replace(/\\/g, "/"), rootList, "file");
+    resolved = resolvePathUnderRoots(filePath.replace(/\\/g, "/"), rootList, "file", entryRoots);
   } catch (err) {
     const e = new Error(`Cannot read file "${filePath}": ${(err && err.message) || err}`);
     e.code = "file-read";
@@ -604,6 +605,7 @@ async function resolveFiles(files, opts) {
       mode: entry.mode,
       headBytes: entry.headBytes,
       ...opts,
+      entryRoots: entry[ENTRY_ROOTS],
       hostBudgetRemainingMs: budgetNow(),
     });
     if (uploaded && uploaded._inline) {
@@ -642,7 +644,7 @@ async function resolveFiles(files, opts) {
     const rootList = (Array.isArray(opts.roots) && opts.roots.length)
       ? opts.roots
       : [require("node:fs").realpathSync(opts.cwd || process.cwd())];
-    const resolved = resolvePathUnderRoots(entry.dir.replace(/\\/g, "/"), rootList, "dir");
+    const resolved = resolvePathUnderRoots(entry.dir.replace(/\\/g, "/"), rootList, "dir", entry[ENTRY_ROOTS]);
     const include = entry.include || DEFAULT_INCLUDE;
     // Caller exclude is APPENDED to bridge defaults. Pass excludeReset: true to
     // replace defaults entirely (e.g., security review of tfstate / private keys).
@@ -1024,9 +1026,12 @@ function validateRoots(roots) {
   }
 }
 
-function resolvePathUnderRoots(p, roots, type) {
+// `entryRoots` (optional): roots for THIS entry only, set by the unified server on absolute
+// entries (core/file-roots.js), so one entry never widens what another may reach.
+function resolvePathUnderRoots(p, roots, type, entryRoots) {
   const fsx = require("node:fs");
   const isAbs = path.isAbsolute(p);
+  if (Array.isArray(entryRoots) && entryRoots.length) roots = [...roots, ...entryRoots];
   for (const root of roots) {
     const abs = isAbs ? p : path.join(root, p);
     let realRoot, realAbs;

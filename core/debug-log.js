@@ -44,6 +44,9 @@
  * @property {number} [voices]
  * @property {string} [errorCode]      // sanitized failure kind (errno or "write_failed") - NEVER err.message
  * @property {string} [loopSessionId]  // ephemeral consensus-step loop id, for failure correlation only
+ * @property {string} [kind]     // "problem" events only: "file_not_delivered" | "provider_error"
+ * @property {string} [path]     // "problem" events only: the attachment path as the caller gave it
+ * @property {string} [reason]   // "problem" events only: why the bridge did not deliver it
  */
 
 /**
@@ -99,6 +102,8 @@ function createFileLogger(path) {
   const fs = require("node:fs");
   return {
     logEvent(event) {
+      // Problem events go to the problems log only; the metrics log keeps its own shape.
+      if (event && event.event === "problem") return;
       try {
         fs.appendFileSync(path, JSON.stringify(sanitizeEvent(event)) + "\n");
       } catch {
@@ -127,4 +132,51 @@ function composeLoggers(sinks) {
   };
 }
 
-module.exports = { NULL_LOGGER, createFileLogger, composeLoggers, sanitizeEvent, ALLOWED_KEYS };
+/**
+ * Keys a problems-log record may carry. Unlike the metrics log it names the file that was not
+ * delivered and why. It carries no provider error text: Codex echoes the prompt on stderr, so
+ * a message could hold prompt text no secret scrubber would catch.
+ */
+const PROBLEM_KEYS = Object.freeze([
+  "event", "at", "kind", "tool", "provider", "model", "path", "reason", "errorKind", "errorCode",
+  "runId", "configId", "callId",
+]);
+
+/**
+ * A file sink for `problem` events only (`debug.problems`): one JSON line per attachment a
+ * voice did not receive and per failed provider call (kind and code only). Other events are
+ * ignored. Never throws.
+ * @param {string} path  absolute path to the JSONL problems log
+ * @returns {Logger}
+ */
+function createProblemLogger(path) {
+  const fs = require("node:fs");
+  return {
+    logEvent(event) {
+      if (!event || event.event !== "problem") return;
+      try {
+        /** @type {Record<string, unknown>} */
+        const out = {};
+        const src = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (event));
+        for (const k of PROBLEM_KEYS) if (src[k] !== undefined) out[k] = src[k];
+        fs.mkdirSync(require("node:path").dirname(path), { recursive: true, mode: 0o700 });
+        // One descriptor for check, tighten and write, so a file swapped in between cannot get
+        // the line. O_NONBLOCK keeps a FIFO from hanging the open; anything but a regular file
+        // is skipped. `mode` applies only on creation, so an existing (or rotated) file open to
+        // group or others is tightened first; if that fails, the line is not written.
+        const c = fs.constants;
+        const fd = fs.openSync(path, c.O_WRONLY | c.O_APPEND | c.O_CREAT | (c.O_NONBLOCK || 0), 0o600);
+        try {
+          const st = fs.fstatSync(fd);
+          if (!st.isFile()) return;
+          if (process.platform !== "win32" && (st.mode & 0o077)) fs.fchmodSync(fd, 0o600);
+          fs.writeSync(fd, JSON.stringify(out) + "\n");
+        } finally { fs.closeSync(fd); }
+      } catch {
+        // Never throw from logging.
+      }
+    },
+  };
+}
+
+module.exports = { NULL_LOGGER, createFileLogger, createProblemLogger, composeLoggers, sanitizeEvent, ALLOWED_KEYS, PROBLEM_KEYS };
