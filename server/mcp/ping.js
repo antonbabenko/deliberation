@@ -10,6 +10,8 @@ const { hostBudgetMs: hostCapMs, HOST_BUDGET_MARGIN_MS, HOST_BUDGET_MIN_MS } = r
 const PING_PROMPT = "This is a connectivity check. Reply with exactly one word: pong";
 const MAX_MESSAGE_CHARS = 300;
 const MAX_REPLY_CHARS = 80;
+/** Cut by code point, so an emoji or other astral character is never split in half. @param {string} s @param {number} n */
+const cut = (s, n) => Array.from(s).slice(0, n).join("");
 const CODEX_LOGIN_FIX = "run the codex-login tool (or /deliberation:codex-login), then ping again";
 const DOCTOR_FIX = "run /deliberation:doctor (or the doctor tool) for this provider's fix, then ping again";
 /** @param {string} name  provider or record name */
@@ -138,14 +140,14 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
       // true: the request was handed to the provider path (it may be billed); false: never sent
       // (cancelled or skipped while queued, provider down, no login), so not billed.
       called: dispatched,
-      ...(r.isError ? { errorKind: r.errorKind, message: String(r.message || "").slice(0, MAX_MESSAGE_CHARS) } : {}),
+      ...(r.isError ? { errorKind: r.errorKind, message: cut(String(r.message || ""), MAX_MESSAGE_CHARS) } : {}),
       // The deadline the attempt behind this row ran under, and what set it, as callProvider
       // recorded them (after a retry: the retry's). "host" = the host's tool-call cap.
       deadlineMs: r.provenance && typeof r.provenance.grantedTimeoutMs === "number" ? r.provenance.grantedTimeoutMs : null,
       deadlineSource: (r.provenance && r.provenance.ceilingSource) || null,
       tokensIn: r.usage && typeof r.usage.promptTokens === "number" ? r.usage.promptTokens : null,
       tokensOut: r.usage && typeof r.usage.completionTokens === "number" ? r.usage.completionTokens : null,
-      ...(r.isError ? {} : { reply: reply.slice(0, MAX_REPLY_CHARS), pong: /^pong[.!]?$/i.test(reply) }),
+      ...(r.isError ? {} : { reply: cut(reply, MAX_REPLY_CHARS), pong: /^pong[.!]?$/i.test(reply) }),
     };
   };
 

@@ -306,6 +306,14 @@ test("PM16: a dispatched call that throws after a cancel or a spent cap keeps ca
   }
 });
 
+test("PM17: long replies are cut by code point, never mid-emoji", async () => {
+  const cfg = validateConfig({ version: 1, providers: { codex: { enabled: false }, gemini: { enabled: false } } }, {}).resolved;
+  const grok = fake("grok", [], { answer: () => ({ model: "g", isError: false, text: "\u{1F600}".repeat(100) }) });
+  const out = await ping(buildServer({ providers: [grok], getConfig: () => cfg }));
+  assert.equal(Array.from(out.results[0].reply).length, 80);
+  assert.equal(out.results[0].reply, "\u{1F600}".repeat(80));
+});
+
 test("PM4: pings skip the result cache, and a reply other than pong is flagged", async () => {
   /** @type {any[]} */ const calls = [];
   const cfg = validateConfig({ version: 1, providers: { codex: { enabled: false }, gemini: { enabled: false } } }, {}).resolved;

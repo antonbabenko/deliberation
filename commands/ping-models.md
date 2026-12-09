@@ -31,8 +31,9 @@ Print exactly one line, then call the tool:
 mcp__deliberation__ping-models({})
 ```
 
-If the call fails or returns nothing, the unified `deliberation` server is not reachable:
-print `[FAIL] MCP server not responding; fix: restart the host, or /deliberation:setup` and stop.
+If the call returns an error, print that error as-is and stop; if it was a host timeout,
+say that the calls already sent may still be billed. Only if it returns nothing at all, print
+`[FAIL] MCP server not responding; fix: restart the host, or /deliberation:setup` and stop.
 
 ## Step 2: Report
 
