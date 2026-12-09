@@ -44,6 +44,9 @@ test("FR1: scopeFiles gives each absolute entry its own roots and leaves relativ
   assert.deepEqual(out[2][ENTRY_ROOTS], [], "a {path} naming a directory gets no root");
   assert.deepEqual(out[3][ENTRY_ROOTS], []);
   assert.deepEqual(out[4][ENTRY_ROOTS], [a]);
+  // path wins over dir, as in the bridges: a relative path never inherits the dir's root.
+  const both = /** @type {any[]} */ (scopeFiles(/** @type {any} */ ([{ path: "x.md", dir: a }])));
+  assert.equal(both[0][ENTRY_ROOTS], undefined);
 });
 
 test("FR2: an inline provider receives an absolute file outside cwd; relative entries stay in cwd", async () => {
@@ -167,4 +170,17 @@ test("FR5: an existing or rotated world-readable problems log is tightened befor
   fs.chmodSync(file, 0o644);
   log.logEvent({ event: "problem", at: 2, kind: "provider_error", errorKind: "auth" });
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+});
+
+test("FR6: a problems log path that is a directory or a FIFO is skipped without blocking or chmod", (t) => {
+  if (process.platform === "win32") return t.skip("POSIX only");
+  const dir = tmp("fr6-");
+  const asDir = path.join(dir, "d");
+  fs.mkdirSync(asDir, { mode: 0o755 });
+  createProblemLogger(asDir).logEvent({ event: "problem", at: 1, kind: "provider_error" });
+  assert.equal(fs.statSync(asDir).mode & 0o777, 0o755);
+  const fifo = path.join(dir, "pipe");
+  require("node:child_process").execFileSync("mkfifo", ["-m", "644", fifo]);
+  createProblemLogger(fifo).logEvent({ event: "problem", at: 1, kind: "provider_error" });
+  assert.equal(fs.statSync(fifo).mode & 0o777, 0o644);
 });

@@ -160,14 +160,18 @@ function createProblemLogger(path) {
         const src = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (event));
         for (const k of PROBLEM_KEYS) if (src[k] !== undefined) out[k] = src[k];
         fs.mkdirSync(require("node:path").dirname(path), { recursive: true, mode: 0o700 });
-        // `mode` applies only when the file is created. An existing (or rotated) file open to
-        // group or others is tightened BEFORE the write; if that fails, the line is not written.
-        if (process.platform !== "win32") {
-          let st = null;
-          try { st = fs.statSync(path); } catch { /* not created yet */ }
-          if (st && (st.mode & 0o077)) fs.chmodSync(path, 0o600);
-        }
-        fs.appendFileSync(path, JSON.stringify(out) + "\n", { mode: 0o600 });
+        // One descriptor for check, tighten and write, so a file swapped in between cannot get
+        // the line. O_NONBLOCK keeps a FIFO from hanging the open; anything but a regular file
+        // is skipped. `mode` applies only on creation, so an existing (or rotated) file open to
+        // group or others is tightened first; if that fails, the line is not written.
+        const c = fs.constants;
+        const fd = fs.openSync(path, c.O_WRONLY | c.O_APPEND | c.O_CREAT | (c.O_NONBLOCK || 0), 0o600);
+        try {
+          const st = fs.fstatSync(fd);
+          if (!st.isFile()) return;
+          if (process.platform !== "win32" && (st.mode & 0o077)) fs.fchmodSync(fd, 0o600);
+          fs.writeSync(fd, JSON.stringify(out) + "\n");
+        } finally { fs.closeSync(fd); }
       } catch {
         // Never throw from logging.
       }

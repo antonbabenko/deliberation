@@ -648,8 +648,10 @@ overrides it; `debug.problems.path` overrides both). It does not need `debug.ena
 
 Every record also has `at`, `tool`, `provider`, `model` and the run ids. The sink
 (`createProblemLogger`) keeps only those keys (`PROBLEM_KEYS`), creates the directory (mode
-0700) and the file (mode 0600; before every write it tightens an existing or rotated file that group or
-others can read, and skips the line if it cannot), and
+0700) and the file (mode 0600). Each line is written through one descriptor that it opens non-blocking,
+checks (a directory, FIFO or device is skipped) and tightens to 0600 when group or others
+can read it, so a rotated or swapped file cannot receive a line it was not checked for; a
+failed tighten skips the line. It
 never throws. Invalid `debug.problems` values soft-degrade with a warning, like
 `debug.enabled`. It records no provider error text: Codex echoes the whole prompt on stderr,
 so a message could carry prompt text that no secret scrubber catches. For the error text of

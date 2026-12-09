@@ -46,7 +46,8 @@ function ownFileRoot(p) {
 function scopeFiles(files) {
   return (files || []).map((f) => {
     const e = /** @type {{path?:unknown, dir?:unknown}} */ (f);
-    if (typeof e.path === "string" && path.isAbsolute(e.path)) return { ...f, [ENTRY_ROOTS]: ownFileRoot(e.path) ? [e.path] : [] };
+    // `path` wins over `dir`, as in the bridges, so a relative path never inherits a dir's root.
+    if (typeof e.path === "string") return path.isAbsolute(e.path) ? { ...f, [ENTRY_ROOTS]: ownFileRoot(e.path) ? [e.path] : [] } : f;
     if (typeof e.dir === "string" && path.isAbsolute(e.dir)) return { ...f, [ENTRY_ROOTS]: [e.dir] };
     return f;
   });
