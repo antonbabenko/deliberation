@@ -57,11 +57,11 @@ when one applies:
 
 - `auth`: the key or login is wrong, expired or has no access to that model (for Bedrock, enable
   model access in the account and region, or check the inference profile ID).
-- `timeout`: the call's deadline was the smaller of `timeoutMs` and `hostBudgetMs` (what was
-  left of the host's tool-call cap, `MCP_TOOL_TIMEOUT`, when it started). If `hostBudgetMs` is
-  set and smaller, the host cap set the deadline, so a longer model timeout cannot help: raise
-  the host cap (for Claude Code, update the plugin; its manifest sets 1800000). Otherwise the
-  model's own timeout set it: raise `providers.<name>.timeout` or the record's `timeout`.
+- `timeout`: `deadlineMs` is the deadline the call actually ran under. If it is below
+  `timeoutMs`, the host's tool-call cap (`MCP_TOOL_TIMEOUT`) set it, so a longer model timeout
+  cannot help: raise the host cap (for Claude Code, update the plugin; its manifest sets
+  1800000). Otherwise the model's own timeout set it: raise `providers.<name>.timeout` or the
+  record's `timeout`.
 - `skipped`: the host cap was used up by the models queued before it on that provider; it was
   not called and not billed. `cancelled`: the tool call was cancelled before its turn.
 - `parse` naming `finish_reason: length`: raise the record's `maxTokens` (or

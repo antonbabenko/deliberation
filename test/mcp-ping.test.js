@@ -133,7 +133,7 @@ test("PM8: records of a disabled provider are not pinged even if they reach the 
   assert.deepEqual(out.results, []);
 });
 
-test("PM9: a login lost after the probe is caught at dispatch; the host cap left is reported", async () => {
+test("PM9: a login lost after the probe is caught at dispatch; the deadline the call ran under is reported", async () => {
   /** @type {any[]} */ const calls = [];
   let probes = 0;
   const cfg = validateConfig({ version: 1, providers: { codex: { enabled: false }, gemini: { enabled: false } }, models: { r: { provider: "bedrock", model: "m" } } }, {}).resolved;
@@ -147,8 +147,8 @@ test("PM9: a login lost after the probe is caught at dispatch; the host cap left
     assert.deepEqual([b.ok, b.errorKind], [false, "auth"]);
     assert.equal(calls.some((c) => c.name === "bedrock"), false);
     const g = out.results.find((/** @type {any} */ r) => r.name === "grok");
-    assert.ok(g.hostBudgetMs > 0 && g.hostBudgetMs <= 55000, "remaining host cap reported");
-    assert.ok(g.hostBudgetMs < g.timeoutMs, "so the cap, not the model timeout, set the deadline");
+    assert.ok(g.deadlineMs > 0 && g.deadlineMs <= 55000, "the call ran under the remaining host cap");
+    assert.ok(g.deadlineMs < g.timeoutMs, "so the cap, not the model timeout, set the deadline");
   } finally {
     if (saved === undefined) delete process.env.MCP_TOOL_TIMEOUT; else process.env.MCP_TOOL_TIMEOUT = saved;
   }
@@ -212,7 +212,7 @@ test("PM12: notifications/cancelled during a ping aborts the running call and le
   assert.equal(out.results.find((/** @type {any} */ r) => r.name === "bedrock:b").errorKind, "cancelled");
 });
 
-test("PM13: every ping carries noLogin; after a retry the row reports the retry's host budget", async () => {
+test("PM13: every ping carries noLogin; after a retry the row reports the retry's deadline", async () => {
   /** @type {any[]} */ const calls = [];
   const cfg = validateConfig({ version: 1, providers: { codex: { enabled: false }, gemini: { enabled: false } } }, {}).resolved;
   let n = 0;
@@ -228,7 +228,7 @@ test("PM13: every ping carries noLogin; after a retry the row reports the retry'
     const out = await ping(buildServer({ providers: [grok], getConfig: () => cfg }));
     assert.ok(calls.every((c) => c.req.noLogin === true), "noLogin on every call");
     assert.equal(calls.length, 2, "transient error retried once");
-    assert.ok(out.results[0].hostBudgetMs <= 55000 - 1200, "budget is the retry's, not the first attempt's");
+    assert.ok(out.results[0].deadlineMs <= 55000 - 1200, "the deadline is the retry's, not the first attempt's");
   } finally {
     if (saved === undefined) delete process.env.MCP_TOOL_TIMEOUT; else process.env.MCP_TOOL_TIMEOUT = saved;
   }

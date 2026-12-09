@@ -5,7 +5,7 @@
 
 const { pinAlias } = require("../../core/registry.js");
 const { providerEnabled } = require("../../core/provider.js");
-const { remainingHostBudgetMs, hostBudgetMs: hostCapMs, HOST_BUDGET_MARGIN_MS, HOST_BUDGET_MIN_MS } = require("../../core/host-budget.js");
+const { hostBudgetMs: hostCapMs, HOST_BUDGET_MARGIN_MS, HOST_BUDGET_MIN_MS } = require("../../core/host-budget.js");
 
 const PING_PROMPT = "This is a connectivity check. Reply with exactly one word: pong";
 const MAX_MESSAGE_CHARS = 300;
@@ -19,7 +19,7 @@ const loginFix = (name) => (name.split(":")[0] === "codex" ? CODEX_LOGIN_FIX : "
 
 /**
  * True once the host's tool-call cap has less than the floor a call would be given left.
- * remainingHostBudgetMs never reads below that floor, so it cannot say this itself.
+ * The remaining-budget helper never reads below that floor, so it cannot say this itself.
  * @param {number} capStart  the tool call's entry time
  */
 function hostCapSpent(capStart) {
@@ -78,7 +78,6 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
     const t0 = Date.now();
     // One target that throws must not cost the user the other rows.
     const capStart = typeof startedAt === "number" ? startedAt : t0;
-    /** @type {number|null} */ let hostBudgetMs = null;
     try {
       settings = (p.resolveSettings && p.resolveSettings({ prompt: "", context })) || {};
       // Checked again right before the call: a provider that is down or needs a login now is never called.
@@ -93,15 +92,7 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
       } else if (h.needsLogin === true) {
         r = { isError: true, errorKind: "auth", message: `no login yet: ${loginFix(p.name)}`, ms: 0 };
       } else {
-        // The same clock callProvider fits the call to: its deadline is min(timeoutMs, this).
-        hostBudgetMs = remainingHostBudgetMs(capStart);
         r = await askOne(p, { prompt: PING_PROMPT, context, signal, noLogin: true }, { logger, tool: "ping-models", startedAt });
-        // A retry starts later than the first attempt: report the budget at the start of the
-        // attempt that produced this result (its own ms), which is what its deadline was fitted to.
-        if (hostBudgetMs !== null && typeof r.ms === "number") {
-          const end = Date.now();
-          hostBudgetMs = Math.min(hostBudgetMs, /** @type {number} */ (remainingHostBudgetMs(capStart, process.env, () => end - r.ms)));
-        }
       }
     } catch (e) {
       r = { isError: true, errorKind: "unknown", message: String((e && /** @type {any} */ (e).message) || e), ms: Date.now() - t0 };
@@ -119,7 +110,8 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
       ok: !r.isError,
       ...(r.isError ? { errorKind: r.errorKind, message: String(r.message || "").slice(0, MAX_MESSAGE_CHARS) } : {}),
       // Which limit a timeout hit: what was left of the host's tool-call cap, or the model's own timeout.
-      hostBudgetMs,
+      // The deadline the attempt behind this row ran under, as callProvider set it (after a retry: the retry's).
+      deadlineMs: r.provenance && typeof r.provenance.grantedTimeoutMs === "number" ? r.provenance.grantedTimeoutMs : null,
       tokensIn: r.usage && typeof r.usage.promptTokens === "number" ? r.usage.promptTokens : null,
       tokensOut: r.usage && typeof r.usage.completionTokens === "number" ? r.usage.completionTokens : null,
       ...(r.isError ? {} : { reply: reply.slice(0, MAX_REPLY_CHARS), pong: /^pong[.!]?$/i.test(reply) }),

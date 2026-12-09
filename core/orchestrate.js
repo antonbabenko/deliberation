@@ -385,7 +385,8 @@ async function callProvider(provider, req, logger, tool, cache, orientationFiles
         retryable: false, message: String((e && /** @type {any} */ (e).message) || e), ms: Date.now() - started,
       };
     }
-    res={...res,provenance:{...req.provenance,callId,attemptId:require('node:crypto').randomUUID()}};
+    // grantedTimeoutMs: the deadline this attempt actually ran under (own timeout, outer deadline or host cap, whichever was shortest).
+    res={...res,provenance:{...req.provenance,callId,attemptId:require('node:crypto').randomUUID(),...(Number.isFinite(granted)?{grantedTimeoutMs:attemptReq.timeoutMs}:{})}};
     traceCallEnd(trace, callId, res);
     return res;
   };

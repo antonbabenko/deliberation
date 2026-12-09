@@ -140,8 +140,8 @@ Fan-out and single-provider:
   effort, timeout and `maxTokens` and skips the cache, so it shows a dead key, missing model
   access, a wrong model ID, a too-small `maxTokens` or a too-short timeout. Returns
   `{ results[], unavailable[], summary }`; each result has `name`, `context`, `model`, `reasoningEffort`,
-  `timeoutMs`, `maxTokens`, `ms`, `ok`, `errorKind`/`message` on failure , `hostBudgetMs` (host cap left when
-  the call started; its deadline was the smaller of that and `timeoutMs`), `tokensIn` /
+  `timeoutMs`, `maxTokens`, `ms`, `ok`, `errorKind`/`message` on failure, `deadlineMs` (the deadline
+  the call ran under: its timeout or, when smaller, what was left of the host cap), `tokensIn` /
   `tokensOut` and `reply`/`pong` on success. A CLI with no login is listed as unavailable and
   never logged in. A queued model is not called once the tool call is cancelled or the host
   cap is spent (`errorKind` `cancelled` / `skipped`). Providers run in parallel, models on one provider one at a time. Billed: one

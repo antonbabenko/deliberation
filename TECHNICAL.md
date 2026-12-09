@@ -690,10 +690,11 @@ row, and neither is called. A failed row shows the configured reasoning effort w
 carries none. Records of a disabled provider are skipped even if they reach the list.
 
 Each row of `results` has `name`, `context`, `model`, `reasoningEffort`, `timeoutMs`,
-`maxTokens`, `ms`, `ok`, `errorKind` and `message` (cut to 300 characters) on failure,  `hostBudgetMs`
-(what was left of the host's tool-call cap when the attempt that produced the row started, so
-after a retry it is the retry's budget; `null` without a cap; that attempt's deadline was the
-smaller of it and `timeoutMs`),
+`maxTokens`, `ms`, `ok`, `errorKind` and `message` (cut to 300 characters) on failure,
+`deadlineMs` (the deadline the attempt behind the row ran under, as `callProvider` set it: the
+smallest of its timeout, an outer deadline and what was left of the host's tool-call cap;
+after a retry it is the retry's; `callProvider` records it on every result's
+`provenance.grantedTimeoutMs`),
 `tokensIn` / `tokensOut` (`null` for CLI providers, which report no usage), and `reply` (cut to
 80 characters) plus `pong` (the reply was "pong", ignoring case, with at most one trailing `.` or `!`) on
 success. `summary` counts answered,
