@@ -151,7 +151,6 @@ const PROBLEM_KEYS = Object.freeze([
  */
 function createProblemLogger(path) {
   const fs = require("node:fs");
-  let tightened = false;
   return {
     logEvent(event) {
       if (!event || event.event !== "problem") return;
@@ -161,9 +160,14 @@ function createProblemLogger(path) {
         const src = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (event));
         for (const k of PROBLEM_KEYS) if (src[k] !== undefined) out[k] = src[k];
         fs.mkdirSync(require("node:path").dirname(path), { recursive: true, mode: 0o700 });
+        // `mode` applies only when the file is created. An existing (or rotated) file open to
+        // group or others is tightened BEFORE the write; if that fails, the line is not written.
+        if (process.platform !== "win32") {
+          let st = null;
+          try { st = fs.statSync(path); } catch { /* not created yet */ }
+          if (st && (st.mode & 0o077)) fs.chmodSync(path, 0o600);
+        }
         fs.appendFileSync(path, JSON.stringify(out) + "\n", { mode: 0o600 });
-        // `mode` applies only when the file is created; tighten a pre-existing one once.
-        if (!tightened) { tightened = true; try { fs.chmodSync(path, 0o600); } catch { /* best effort */ } }
       } catch {
         // Never throw from logging.
       }

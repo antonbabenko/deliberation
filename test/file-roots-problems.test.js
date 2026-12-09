@@ -8,7 +8,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { fileRoots } = require("../core/file-roots.js");
+const { scopeFiles, ENTRY_ROOTS } = require("../core/file-roots.js");
 const { makeOpenAICompatibleProvider } = require("../core/providers/openai-compatible.js");
 const bridge = require("../server/openrouter/index.js");
 const { askOne } = require("../core/orchestrate.js");
@@ -16,88 +16,103 @@ const { createProblemLogger, createFileLogger } = require("../core/debug-log.js"
 
 function tmp(/** @type {string} */ name) { return fs.mkdtempSync(path.join(os.tmpdir(), name)); }
 
-test("FR1: fileRoots adds each existing absolute path itself and each absolute dir, keeps cwd first, dedups", () => {
-  const d = tmp("fr1-"), x = path.join(d, "x.md");
+/** A provider over the real OpenRouter bridge that records the text it would send. */
+function recorder() {
+  const out = { sent: "" };
+  const p = makeOpenAICompatibleProvider({ name: "openrouter", apiBase: "http://x", keyOptional: true, resolveModel: () => "m",
+    bridge: { ...bridge, callOpenRouter: async (/** @type {any} */ a) => { out.sent = JSON.stringify(a.messages); return { text: "ok" }; } } });
+  return { p, out };
+}
+
+/** cwd, a, b under one parent. */
+function layout(/** @type {string} */ name) {
+  const parent = tmp(name);
+  const dirs = { parent, cwd: path.join(parent, "cwd"), a: path.join(parent, "a"), b: path.join(parent, "b") };
+  for (const d of [dirs.cwd, dirs.a, dirs.b]) fs.mkdirSync(d);
+  return dirs;
+}
+
+const undelivered = (/** @type {any} */ r) => (r.fileNotes || []).map((/** @type {any} */ n) => n.path);
+
+test("FR1: scopeFiles gives each absolute entry its own roots and leaves relative entries alone", () => {
+  const { a } = layout("fr1-");
+  const x = path.join(a, "x.md");
   fs.writeFileSync(x, "x");
-  const roots = fileRoots({ cwd: "/work/a", files: [{ path: "rel.md" }, { path: x }, { path: x }, { path: "/no/such/file.md" }, { dir: "/third" }] });
-  assert.deepEqual(roots, ["/work/a", x, "/third"]);
+  const out = /** @type {any[]} */ (scopeFiles(/** @type {any} */ ([{ path: "rel.md" }, { path: x }, { path: a }, { path: "/no/such.md" }, { dir: a }])));
+  assert.equal(out[0][ENTRY_ROOTS], undefined);
+  assert.deepEqual(out[1][ENTRY_ROOTS], [x]);
+  assert.deepEqual(out[2][ENTRY_ROOTS], [], "a {path} naming a directory gets no root");
+  assert.deepEqual(out[3][ENTRY_ROOTS], []);
+  assert.deepEqual(out[4][ENTRY_ROOTS], [a]);
 });
 
-test("FR2: an inline provider receives an absolute file outside cwd; relative entries stay scoped to cwd", async () => {
-  const parent = tmp("fr-parent-");
-  const cwd = path.join(parent, "cwd"), other = path.join(parent, "other");
-  fs.mkdirSync(cwd); fs.mkdirSync(other);
+test("FR2: an inline provider receives an absolute file outside cwd; relative entries stay in cwd", async () => {
+  const { parent, cwd, a } = layout("fr2-");
   fs.writeFileSync(path.join(cwd, "brief.md"), "BRIEF");
-  fs.writeFileSync(path.join(other, "doc.md"), "OUTSIDE-DOC");
+  fs.writeFileSync(path.join(a, "doc.md"), "OUTSIDE-DOC");
   // Both targets exist, so a refusal below is containment, not "not found".
   fs.writeFileSync(path.join(parent, "escape.md"), "ESCAPED-PARENT");
-  fs.writeFileSync(path.join(other, "secret.md"), "ESCAPED-SIBLING");
-  let sent = "";
-  const p = makeOpenAICompatibleProvider({ name: "openrouter", apiBase: "http://x", keyOptional: true, resolveModel: () => "m",
-    bridge: { ...bridge, callOpenRouter: async (/** @type {any} */ a) => { sent = JSON.stringify(a.messages); return { text: "ok" }; } } });
-  const r = /** @type {any} */ (await p.ask({ prompt: "q", cwd, files: [{ path: "brief.md" }, { path: path.join(other, "doc.md") }, { path: "../escape.md" }, { path: "secret.md" }] }));
+  fs.writeFileSync(path.join(a, "secret.md"), "ESCAPED-SIBLING");
+  const { p, out } = recorder();
+  const r = await p.ask({ prompt: "q", cwd, files: [{ path: "brief.md" }, { path: path.join(a, "doc.md") }, { path: "../escape.md" }, { path: "secret.md" }] });
   assert.equal(r.isError, false);
-  assert.match(sent, /BRIEF/);
-  assert.match(sent, /OUTSIDE-DOC/);
-  assert.doesNotMatch(sent, /ESCAPED/);
-  assert.deepEqual(r.fileNotes.map((/** @type {any} */ n) => n.path), ["../escape.md", "secret.md"]);
+  assert.match(out.sent, /BRIEF/);
+  assert.match(out.sent, /OUTSIDE-DOC/);
+  assert.doesNotMatch(out.sent, /ESCAPED/);
+  assert.deepEqual(undelivered(r), ["../escape.md", "secret.md"]);
 });
 
-test("FR2b: the Grok bridge scopes relative entries to relativeRoots", () => {
-  const resolve = require("../server/grok/index.js").resolvePathUnderRoots;
-  const parent = tmp("fr-grok-");
-  const cwd = path.join(parent, "cwd"), other = path.join(parent, "other");
-  fs.mkdirSync(cwd); fs.mkdirSync(other);
-  fs.writeFileSync(path.join(other, "doc.md"), "D");
-  fs.writeFileSync(path.join(other, "secret.md"), "S");
-  assert.ok(resolve(path.join(other, "doc.md"), [cwd, other], "file", [cwd]));
-  assert.throws(() => resolve("secret.md", [cwd, other], "file", [cwd]));
-});
-
-test("FR2c: one absolute entry does not widen another; a symlink into its folder is still refused", async () => {
-  const parent = tmp("fr-link-");
-  const cwd = path.join(parent, "cwd"), a = path.join(parent, "a"), b = path.join(parent, "b");
-  for (const d of [cwd, a, b]) fs.mkdirSync(d);
+test("FR2c: no entry widens another - a symlink into a named file's folder or a named dir is refused", async () => {
+  const { cwd, a, b } = layout("fr2c-");
   fs.writeFileSync(path.join(a, "named.md"), "NAMED");
   fs.writeFileSync(path.join(a, "private.md"), "PRIVATE");
   fs.symlinkSync(path.join(a, "private.md"), path.join(b, "link.md"));
-  let sent = "";
-  const p = makeOpenAICompatibleProvider({ name: "openrouter", apiBase: "http://x", keyOptional: true, resolveModel: () => "m",
-    bridge: { ...bridge, callOpenRouter: async (/** @type {any} */ x) => { sent = JSON.stringify(x.messages); return { text: "ok" }; } } });
-  // b/link.md resolves to a/private.md. With folder roots, a/ (the folder of a/named.md) let it
-  // through. Now a/named.md is a root only for itself, and the link leaves its own folder.
-  const r = /** @type {any} */ (await p.ask({ prompt: "q", cwd, files: [{ path: path.join(a, "named.md") }, { path: path.join(b, "link.md") }] }));
-  assert.match(sent, /NAMED/);
-  assert.doesNotMatch(sent, /PRIVATE/);
-  assert.deepEqual(r.fileNotes.map((/** @type {any} */ n) => n.path), [path.join(b, "link.md")]);
+  const { p, out } = recorder();
+  // With shared roots, a/ (the folder of a/named.md, or a named dir a/) let b/link.md through.
+  const r1 = await p.ask({ prompt: "q", cwd, files: [{ path: path.join(a, "named.md") }, { path: path.join(b, "link.md") }] });
+  assert.match(out.sent, /NAMED/);
+  assert.doesNotMatch(out.sent, /PRIVATE/);
+  assert.deepEqual(undelivered(r1), [path.join(b, "link.md")]);
+  const r2 = await p.ask({ prompt: "q", cwd, files: [{ dir: a, include: ["named.md"] }, { path: path.join(b, "link.md") }] });
+  assert.doesNotMatch(out.sent, /PRIVATE/);
+  assert.deepEqual(undelivered(r2), [path.join(b, "link.md")]);
+  // A {path} naming a directory is not a root either.
+  const r3 = await p.ask({ prompt: "q", cwd, files: [{ path: a }, { path: path.join(b, "link.md") }] });
+  assert.doesNotMatch(out.sent, /PRIVATE/);
+  assert.ok(undelivered(r3).includes(path.join(b, "link.md")));
 });
 
-test("FR2d: a FIFO outside cwd is skipped, not read", async (t) => {
+test("FR2b: the Grok resolver adds per-entry roots for that entry only", () => {
+  const resolve = require("../server/grok/index.js").resolvePathUnderRoots;
+  const { cwd, a } = layout("fr2b-");
+  fs.writeFileSync(path.join(a, "doc.md"), "D");
+  fs.writeFileSync(path.join(a, "secret.md"), "S");
+  assert.ok(resolve(path.join(a, "doc.md"), [cwd], "file", [path.join(a, "doc.md")]));
+  assert.throws(() => resolve(path.join(a, "secret.md"), [cwd], "file", [path.join(a, "doc.md")]));
+  assert.throws(() => resolve("secret.md", [cwd], "file"));
+});
+
+test("FR2d: a FIFO outside cwd is skipped, not read", (t) => {
   if (process.platform === "win32") return t.skip("no mkfifo");
-  const dir = tmp("fr-fifo-"), fifo = path.join(dir, "pipe");
+  const { cwd, a } = layout("fr2d-");
+  const fifo = path.join(a, "pipe");
   require("node:child_process").execFileSync("mkfifo", [fifo]);
-  const { inlineFiles } = bridge;
-  const out = inlineFiles([{ path: fifo }], { roots: [tmp("fr-cwd2-"), fifo], relativeRoots: [dir] });
+  // scopeFiles gives a FIFO no root; even with one forced, the bridge must not read it.
+  const out = bridge.inlineFiles([{ path: fifo, [ENTRY_ROOTS]: [fifo] }], { roots: [cwd] });
   assert.equal(out.blocks.length, 0);
   assert.equal(out.fileDelivery[0].reason, "skipped (not a regular file)");
 });
 
-test("FR2e: the Grok file resolver forwards relativeRoots end to end", async () => {
+test("FR2e: the Grok file resolver honors per-entry roots end to end", async () => {
   const { resolveFiles } = require("../server/grok/index.js");
-  const parent = tmp("fr-grokrf-");
-  const cwd = path.join(parent, "cwd"), other = path.join(parent, "other");
-  fs.mkdirSync(cwd); fs.mkdirSync(other);
-  fs.writeFileSync(path.join(other, "doc.md"), "DOC");
-  fs.writeFileSync(path.join(other, "secret.md"), "SECRET");
-  const files = [{ path: path.join(other, "doc.md"), mode: "inline" }, { path: "secret.md", mode: "inline" }];
-  const opts = { apiKey: "x", cwd, roots: fileRoots({ cwd, files: /** @type {any} */ (files) }), relativeRoots: [cwd], cacheFile: path.join(parent, "cache.json") };
-  let res, err;
-  try { res = await resolveFiles(files, opts); } catch (e) { err = e; }
-  // The relative sibling must never be attached, whether the bridge skips it or fails the call.
-  const text = JSON.stringify(res || {});
-  assert.doesNotMatch(text, /SECRET/);
-  if (res) assert.match(text, /DOC/);
-  else assert.match(String(err && /** @type {any} */ (err).message), /secret\.md/);
+  const { parent, cwd, a } = layout("fr2e-");
+  fs.writeFileSync(path.join(a, "doc.md"), "DOC");
+  fs.writeFileSync(path.join(a, "secret.md"), "SECRET");
+  const opts = { apiKey: "x", cwd, roots: [cwd], cacheFile: path.join(parent, "cache.json") };
+  const ok = await resolveFiles(scopeFiles(/** @type {any} */ ([{ path: path.join(a, "doc.md"), mode: "inline" }])), opts);
+  assert.match(JSON.stringify(ok), /DOC/);
+  // The doc's root is the doc itself, so the relative sibling resolves only under cwd and fails.
+  await assert.rejects(resolveFiles(scopeFiles(/** @type {any} */ ([{ path: path.join(a, "doc.md"), mode: "inline" }, { path: "secret.md", mode: "inline" }])), opts), /secret\.md.*not found/);
 });
 
 test("FR4: runtime config keeps debug.problems and soft-degrades bad values", () => {
@@ -112,7 +127,7 @@ test("FR4: runtime config keeps debug.problems and soft-degrades bad values", ()
 });
 
 test("FR3: the problems log records undelivered files and provider errors; the metrics log skips them", async () => {
-  const dir = tmp("fr-log-");
+  const dir = tmp("fr3-");
   const problems = path.join(dir, "nested", "problems.jsonl"), metrics = path.join(dir, "debug.jsonl");
   const pl = createProblemLogger(problems), ml = createFileLogger(metrics);
   const logger = { logEvent(/** @type {any} */ e) { pl.logEvent(e); ml.logEvent(e); } };
@@ -120,7 +135,7 @@ test("FR3: the problems log records undelivered files and provider errors; the m
     return { provider: "openrouter", model: "m", text: "t", isError: false, ms: 1, fileNotes: [{ path: "/x/a.md", reason: "skipped (not found under roots)", delivered: false }] };
   } };
   const bad = { name: "grok", capabilities: { walksFilesystem: false }, async ask() {
-    return { provider: "grok", model: "g", isError: true, errorKind: "auth", retryable: false, message: "x".repeat(900), ms: 1 };
+    return { provider: "grok", model: "g", isError: true, errorKind: "auth", retryable: false, message: "PROMPT-ECHO " + "x".repeat(900), ms: 1 };
   } };
   await askOne(/** @type {any} */ (ok), { prompt: "q" }, { logger, tool: "ask-all" });
   await askOne(/** @type {any} */ (bad), { prompt: "q" }, { logger, tool: "ask-all" });
@@ -131,18 +146,25 @@ test("FR3: the problems log records undelivered files and provider errors; the m
   assert.equal(rows[1].errorKind, "auth");
   // No provider error text reaches disk (Codex echoes the prompt on stderr).
   assert.ok(!("message" in rows[1]));
-  assert.ok(!fs.readFileSync(problems, "utf8").includes("xxxxxxxx"));
+  assert.ok(!fs.readFileSync(problems, "utf8").includes("PROMPT-ECHO"));
   if (process.platform !== "win32") assert.equal(fs.statSync(problems).mode & 0o777, 0o600);
   assert.ok(!("text" in rows[0]) && !("prompt" in rows[0]));
   const m = fs.readFileSync(metrics, "utf8").trim().split("\n").map((l) => JSON.parse(l));
   assert.ok(m.every((e) => e.event === "provider_result"));
 });
 
-test("FR5: an existing world-readable problems log is tightened to 0600", (t) => {
+test("FR5: an existing or rotated world-readable problems log is tightened before each write", (t) => {
   if (process.platform === "win32") return t.skip("POSIX modes");
-  const file = path.join(tmp("fr-mode-"), "p.jsonl");
-  fs.writeFileSync(file, "", { mode: 0o644 });
+  const file = path.join(tmp("fr5-"), "p.jsonl");
+  fs.writeFileSync(file, "");
   fs.chmodSync(file, 0o644);
-  createProblemLogger(file).logEvent({ event: "problem", at: 1, kind: "provider_error", errorKind: "auth" });
+  const log = createProblemLogger(file);
+  log.logEvent({ event: "problem", at: 1, kind: "provider_error", errorKind: "auth" });
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  // Rotation: the file is replaced by a permissive one after the first write.
+  fs.unlinkSync(file);
+  fs.writeFileSync(file, "");
+  fs.chmodSync(file, 0o644);
+  log.logEvent({ event: "problem", at: 2, kind: "provider_error", errorKind: "auth" });
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
 });

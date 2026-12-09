@@ -648,14 +648,17 @@ overrides it; `debug.problems.path` overrides both). It does not need `debug.ena
 
 Every record also has `at`, `tool`, `provider`, `model` and the run ids. The sink
 (`createProblemLogger`) keeps only those keys (`PROBLEM_KEYS`), creates the directory (mode
-0700) and the file (mode 0600, and tightens an existing file to 0600 on its first write), and
+0700) and the file (mode 0600; before every write it tightens an existing or rotated file that group or
+others can read, and skips the line if it cannot), and
 never throws. Invalid `debug.problems` values soft-degrade with a warning, like
 `debug.enabled`. It records no provider error text: Codex echoes the whole prompt on stderr,
 so a message could carry prompt text that no secret scrubber catches. For the error text of
 a failed call, use the dashboard journal with `dashboard.capture: "content"`. Unlike the
 metrics log it records file paths, so it is opt-in. The metrics log
 ignores `problem` events. The live notification sink sends them at level `warning`. A
-cached result emits none. Standalone bridge tools (`openrouter`, `grok`, `gemini`) do not
+cached result emits none. The server-side arbiter legs of `consensus` (blind, verdict,
+adjudicate, revise) are not logged here, the same boundary as the metrics log; peers on every
+path, including `consensus-step`, are. Standalone bridge tools (`openrouter`, `grok`, `gemini`) do not
 write it.
 
 ### In-session result cache
@@ -928,10 +931,13 @@ first-root-wins for relative entries) or, when `roots` is omitted, against `cwd`
 path that resolves outside every declared root is refused (no exfiltration); symlinks
 that escape via `realpath` are also refused. On the unified server (`ask-all`, `ask-one`,
 `consensus`, the expert tools) there is no `roots` argument: `core/file-roots.js` uses
-`cwd`, each absolute `path` as a root for that file alone, and each absolute `dir`, for Grok
-and for the OpenAI-compatible providers (OpenRouter, Bedrock, Ollama, LM Studio). An absolute
-path whose real target (symlinks followed) leaves its own folder is not a root, so it is
-refused. Relative entries resolve only under `cwd` (the bridges' `relativeRoots` option).
+`cwd` for every entry, plus roots for that entry alone (`ENTRY_ROOTS`, a symbol key the
+bridges read and a JSON argument cannot set), for Grok and for the OpenAI-compatible providers
+(OpenRouter, Bedrock, Gemini on an API key, Ollama, LM Studio). An absolute `path` is its own
+root when it is a regular file whose real target (symlinks followed) stays in its own
+folder; otherwise it is refused unless it lands under `cwd`. An absolute `dir` is the root of
+its own walk. One entry never widens what another reaches, and relative entries resolve only
+under `cwd`.
 The OpenRouter bridge skips a non-regular file (a FIFO or device) instead of reading it. The host picks `cwd`
 too, so containing an absolute path to `cwd` protected nothing; it only dropped files the
 host asked for from the inline voices while Codex and Gemini read them from disk. An oversize file (>48 MB) returns
