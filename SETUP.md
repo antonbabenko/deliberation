@@ -231,8 +231,13 @@ from most commercial Regions, or `us.amazon.ergo-1.0` from the US Regions. The b
 `medium`, `high`, `xhigh` or `max`; `none` omits the field, so the model uses its own default.
 Ergo spends part of its output on reasoning, so give it `maxTokens` of at least 8192 (sent as
 `max_completion_tokens`); with too small a limit the answer comes back empty and the call fails
-naming `finish_reason: length`. Each request reserves its full `maxTokens` against your
-account's Bedrock quota, so do not set it far above what a review needs. The key's IAM identity
+naming `finish_reason: length`. At `reasoningEffort: high` and above, a large review prompt
+(a long diff or several files) can take Ergo 40,000 to 65,000 tokens of reasoning before it
+writes anything, so a 65536 limit can fail with no answer; the failed call still logs its token
+counts in the debug log. The model card lists a maximum output of 131,072 tokens. Raise
+`maxTokens` toward that, or lower `reasoningEffort` (or `consensusReasoningEffort` for
+consensus runs). Each request reserves its full `maxTokens` against your account's Bedrock
+quota, so do not set it far above what a review needs. The key's IAM identity
 needs `bedrock:InvokeModel` on the inference profile. See the
 [Ergo-1.0 model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html).
 

@@ -210,3 +210,16 @@ test("BF13: through makeRuntime, a keyless custom apiBase is healthy and a call 
     server.close();
   }
 });
+
+test("BF14: an output limit spent on reasoning is a parse error that keeps the token counts and says how to fix it", async () => {
+  const { server, base } = await mock(() => ({ choices: [{ message: { content: "" }, finish_reason: "length" }], usage: { prompt_tokens: 26835, completion_tokens: 65536, total_tokens: 92371 } }));
+  try {
+    const provider = makeOpenAICompatibleProvider({ name: "bedrock", apiBase: base, apiKeyEnv: "", reasoningParam: "reasoning_effort", resolveModel: (r) => r.model || "", bridge: bedrockBridge(bridge) });
+    const r = /** @type {any} */ (await provider.ask({ prompt: "p", model: "global.amazon.ergo-1.0", maxTokens: 65536, reasoningEffort: "high" }));
+    assert.equal(r.isError, true);
+    assert.equal(r.errorKind, "parse");
+    assert.deepEqual(r.usage, { promptTokens: 26835, completionTokens: 65536, totalTokens: 92371 });
+    assert.match(r.message, /finish_reason: length/);
+    assert.match(r.message, /maxTokens up to the model's maximum, or lower its reasoningEffort/);
+  } finally { server.close(); }
+});

@@ -29,7 +29,7 @@ function plainMessage(raw) {
  * @param {string} name
  * @param {string} model
  * @param {number} started   // Date.now() at call start
- * @param {{status?:number, code?:string, message?:string, retryAfterMs?:number, transportCode?:string}} err
+ * @param {{status?:number, code?:string, message?:string, retryAfterMs?:number, transportCode?:string, usage?:import('./types.js').Usage}} err
  * @param {(status?:number, code?:string) => {errorKind:string, retryable:boolean}} classify
  * @param {Partial<DelegationError>} [extra]  merged onto the result (e.g. reasoningEffort)
  * @returns {DelegationError}
@@ -61,6 +61,8 @@ function toErrorResult(name, model, started, err, classify, extra) {
     ...(message === undefined ? {} : { message }),
     ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
     ...(transportCode === undefined ? {} : { transportCode }),
+    // Token counts the upstream reported even though the call failed (e.g. an output limit spent on reasoning).
+    ...(err && err.usage && typeof err.usage === "object" ? { usage: err.usage } : {}),
   };
 }
 

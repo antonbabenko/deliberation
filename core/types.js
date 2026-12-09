@@ -107,6 +107,7 @@
  * @property {number}   ms
  * @property {(string|null)} [reasoningEffort]
  * @property {number}   [retryAfterMs]  upstream Retry-After hint on a 429, in ms.
+ * @property {Usage}    [usage]  token counts the upstream reported for a failed call (e.g. an output limit spent on reasoning).
  * @property {any} [provenance]
  * @property {string}   [transportCode]  low-level transport cause behind a coarse
  *   `errorKind` (e.g. UND_ERR_HEADERS_TIMEOUT, ECONNRESET, ENOTFOUND). Content-free,
