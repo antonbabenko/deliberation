@@ -1148,7 +1148,10 @@ unset is reported in `panel.unavailable` and never dispatched, and it does not t
 An empty completion is an error for every OpenAI-compatible provider (OpenRouter, Ollama,
 LM Studio, Bedrock, the Gemini API): a reply whose text is empty or only whitespace fails with
 `errorKind: "parse"` and names `finish_reason`, and on `finish_reason: "length"` the message
-says to raise `maxTokens`.
+says to raise `maxTokens` (up to the model's maximum) or lower `reasoningEffort`: a reasoning
+model can spend the whole limit on reasoning. The failed result keeps the `usage` the upstream
+reported, and the debug log records it, so a limit spent to the last token shows up there;
+`analyze` still averages tokens over successful calls only.
 
 **`models` record fields** (the map key is the record id, matching `^[a-z0-9-]+$` and not
 the reserved `openrouter-default`):

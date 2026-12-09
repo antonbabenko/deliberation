@@ -286,7 +286,8 @@ function aggregateByModel(events) {
     // full `ms`, so counting errors here reports the timeout ceiling as model latency -
     // which is how an aborted round showed up as a 935s p95 instead of the model's 488s.
     if (!e.isError && typeof e.ms === "number" && Number.isFinite(e.ms)) g.ms.push(e.ms);
-    const tot = e.usage && typeof e.usage.totalTokens === "number" ? e.usage.totalTokens : undefined;
+    // Token means, like latency, describe successful calls; a failed call's usage is logged for diagnosis only.
+    const tot = !e.isError && e.usage && typeof e.usage.totalTokens === "number" ? e.usage.totalTokens : undefined;
     if (typeof tot === "number" && Number.isFinite(tot)) g.tokens.push(tot);
     g.efforts.add(e.reasoningEffort == null ? "n/a" : String(e.reasoningEffort));
     if (typeof e.tool === "string") g.tools.add(e.tool);

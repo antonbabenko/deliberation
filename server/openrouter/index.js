@@ -62,7 +62,8 @@ function parseCompletion(data) {
   if (typeof text === "string" && text.trim()) return text;
   const finish = choice && typeof choice.finish_reason === "string" ? choice.finish_reason : "";
   const why = text === null ? "no assistant message content in choices[0]" : "empty assistant content";
-  const hint = finish === "length" ? " - the output limit ran out (raise models.<id>.maxTokens)" : "";
+  // A reasoning model can spend the whole limit on reasoning and return no answer at all.
+  const hint = finish === "length" ? " - the output limit ran out (raise the record's maxTokens up to the model's maximum, or lower its reasoningEffort)" : "";
   throw fail(`${why}${finish ? ` (finish_reason: ${finish})` : ""}${hint}`);
 }
 
@@ -131,7 +132,14 @@ async function callOpenRouter({ apiBase, apiKey, model, preset, messages, reason
   let data;
   try { data = JSON.parse(bodyText); } catch (e2) { const e = new Error(`Parse error: invalid JSON: ${e2.message}`); e.code = "parse"; throw e; }
   // `usage` is normalized for the debug log only (token counts); never displayed.
-  return { text: parseCompletion(data), usage: normalizeUsage(data.usage) };
+  const usage = normalizeUsage(data && data.usage);
+  try {
+    return { text: parseCompletion(data), usage };
+  } catch (e) {
+    // Keep the token counts on a failed parse: they show whether the output limit was spent.
+    if (usage) /** @type {any} */ (e).usage = usage;
+    throw e;
+  }
 }
 
 // Normalize an OpenAI-style usage object to {promptTokens,completionTokens,totalTokens}.

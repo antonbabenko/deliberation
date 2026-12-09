@@ -216,7 +216,8 @@ function logProviderResult(logger, tool, r) {
       // 300s undici ceiling and an instant DNS failure were indistinguishable in the
       // log - which is the only place provider health is diagnosed.
       errorCode: r.isError ? r.transportCode : undefined,
-      usage: r.isError || r.cached ? undefined : r.usage,
+      // A failed call keeps its usage when the upstream reported one (an output limit spent on reasoning).
+      usage: r.cached ? undefined : r.usage,
       cached:r.cached, ...r.provenance,
     });
   } catch { /* logging must never break a call */ }
