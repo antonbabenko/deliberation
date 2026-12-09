@@ -1,3 +1,10 @@
+## [4.10.1](https://github.com/antonbabenko/deliberation/compare/v4.10.0...v4.10.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* send absolute attachments to every voice, and add an opt-in problems log ([#326](https://github.com/antonbabenko/deliberation/issues/326)) ([1ad12e7](https://github.com/antonbabenko/deliberation/commit/1ad12e762175453c14a3551aba2ec86bd47ca971))
+
 ## [4.10.0](https://github.com/antonbabenko/deliberation/compare/v4.9.1...v4.10.0) (2026-12-09)
 
 
@@ -25,11 +32,4 @@
 ### Bug Fixes
 
 * **dashboard:** show Bedrock key status and model names; sync docs and site ([#318](https://github.com/antonbabenko/deliberation/issues/318)) ([983a124](https://github.com/antonbabenko/deliberation/commit/983a12480ebe220ff1a5ab75528f1cea03bda416))
-
-## [4.8.0](https://github.com/antonbabenko/deliberation/compare/v4.7.1...v4.8.0) (2026-12-07)
-
-
-### Features
-
-* let file-blind consensus voices read the files under review ([#316](https://github.com/antonbabenko/deliberation/issues/316)) ([0f4451d](https://github.com/antonbabenko/deliberation/commit/0f4451d3f3a5d6c83b0cd96c2a000707180ecdb2))
 
