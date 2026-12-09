@@ -8,9 +8,10 @@
  * host: a host that may set `cwd` anywhere may also name any absolute path. Containing an
  * absolute path to `cwd` only dropped files the host asked for, and only on the voices that
  * inline files (Codex and Gemini read the same path from disk), so one fan-out answered from
- * different evidence. Each absolute entry therefore adds its own directory as a root;
- * relative entries still resolve under `cwd`, and symlink escapes are still refused by the
- * bridge's realpath check.
+ * different evidence. Each absolute entry therefore adds its own directory as a root.
+ * Callers pass `relativeRoots: [cwd]` beside these roots, so a relative entry still resolves
+ * only under `cwd` and never under a folder added for an absolute entry; symlink escapes are
+ * still refused by the bridge's realpath check.
  */
 
 const path = require("node:path");

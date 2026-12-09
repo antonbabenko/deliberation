@@ -647,8 +647,10 @@ overrides it; `debug.problems.path` overrides both). It does not need `debug.ena
 | `provider_error` | the call (or a retried attempt) failed | `errorKind`, `errorCode`, `message` (first 500 characters) |
 
 Every record also has `at`, `tool`, `provider`, `model` and the run ids. The sink
-(`createProblemLogger`) keeps only those keys (`PROBLEM_KEYS`), creates the directory, and
-never throws. Unlike the metrics log it records file paths and provider error text, so it
+(`createProblemLogger`) keeps only those keys (`PROBLEM_KEYS`), runs `message` through the
+session store's secret scrubber before the cap, creates the directory (mode 0700) and the
+file (mode 0600), and never throws. Invalid `debug.problems` values soft-degrade with a
+warning, like `debug.enabled`. Unlike the metrics log it records file paths and provider error text, so it
 is opt-in and stays on local disk; prompts and answers never reach it. The metrics log
 ignores `problem` events. The live notification sink sends them at level `warning`. A
 cached result emits none. Standalone bridge tools (`openrouter`, `grok`, `gemini`) do not
@@ -925,7 +927,9 @@ path that resolves outside every declared root is refused (no exfiltration); sym
 that escape via `realpath` are also refused. On the unified server (`ask-all`, `ask-one`,
 `consensus`, the expert tools) there is no `roots` argument: `core/file-roots.js` uses
 `cwd` plus the folder of each absolute `path` and each absolute `dir`, for Grok and for the
-OpenAI-compatible providers (OpenRouter, Bedrock, Ollama, LM Studio). The host picks `cwd`
+OpenAI-compatible providers (OpenRouter, Bedrock, Ollama, LM Studio). Relative entries
+resolve only under `cwd` (the bridges' `relativeRoots` option), never under a folder added
+for an absolute entry. The host picks `cwd`
 too, so containing an absolute path to `cwd` protected nothing; it only dropped files the
 host asked for from the inline voices while Codex and Gemini read them from disk. An oversize file (>48 MB) returns
 `file-too-large`.

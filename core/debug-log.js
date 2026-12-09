@@ -161,9 +161,13 @@ function createProblemLogger(path) {
         const out = {};
         const src = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (event));
         for (const k of PROBLEM_KEYS) if (src[k] !== undefined) out[k] = src[k];
-        if (typeof out.message === "string" && out.message.length > PROBLEM_MESSAGE_MAX) out.message = out.message.slice(0, PROBLEM_MESSAGE_MAX) + "...";
-        fs.mkdirSync(require("node:path").dirname(path), { recursive: true });
-        fs.appendFileSync(path, JSON.stringify(out) + "\n");
+        if (typeof out.message === "string") {
+          // Error bodies can echo a key or request text: scrub before capping, so a cut cannot split a secret past the scrubber.
+          const msg = require("./sessions.js").scrubSecrets(out.message);
+          out.message = msg.length > PROBLEM_MESSAGE_MAX ? msg.slice(0, PROBLEM_MESSAGE_MAX) + "..." : msg;
+        }
+        fs.mkdirSync(require("node:path").dirname(path), { recursive: true, mode: 0o700 });
+        fs.appendFileSync(path, JSON.stringify(out) + "\n", { mode: 0o600 });
       } catch {
         // Never throw from logging.
       }

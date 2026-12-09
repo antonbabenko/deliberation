@@ -51,7 +51,7 @@ function makeGrokProvider(opts = {}) {
         const out = (req && req.files && req.files.length)
           ? await bridge.runWithFiles({
               files: req.files, prompt: req.prompt, "developer-instructions": req.developerInstructions,
-              apiKey, apiBase, model, reasoningEffort, timeout: timeoutMs, cwd: req.cwd, roots: fileRoots(req),
+              apiKey, apiBase, model, reasoningEffort, timeout: timeoutMs, cwd: req.cwd, roots: fileRoots(req), relativeRoots: [req.cwd || process.cwd()],
               hostBudgetRemainingMs: req.hostBudgetRemainingMs,signal:req.signal,deadlineAt:req.deadlineAt,
             })
           : await bridge.runGrok({

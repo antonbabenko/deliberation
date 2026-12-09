@@ -227,10 +227,11 @@ function validateConfig(raw, env = {}) {
 //   - path: optional non-empty string (an absolute file path). Invalid -> dropped
 //     + warning; the server then falls back to the canonical cache-dir default.
 // @param {*} raw  the raw debug block (untrusted)
-// @returns {{debug:{enabled:boolean, path:(string|null)}, warnings:string[]}}
+//   - problems: optional { enabled: boolean, path: string } for the problems log; same rules.
+// @returns {{debug:{enabled:boolean, path:(string|null), problems:{enabled:boolean, path:(string|null)}}, warnings:string[]}}
 function resolveDebug(raw) {
   const warnings = [];
-  const out = { enabled: false, path: null };
+  const out = { enabled: false, path: null, problems: { enabled: false, path: null } };
   if (raw === undefined) return { debug: out, warnings };
   if (!isObject(raw)) {
     warnings.push(`debug must be an object (got ${JSON.stringify(raw)}); debug logging disabled`);
@@ -243,6 +244,18 @@ function resolveDebug(raw) {
   if (raw.path !== undefined) {
     if (typeof raw.path === "string" && raw.path.trim()) out.path = raw.path.trim();
     else warnings.push(`debug.path must be a non-empty string (got ${JSON.stringify(raw.path)}); using the default cache-dir path`);
+  }
+  const pr = raw.problems;
+  if (pr !== undefined && !isObject(pr)) warnings.push(`debug.problems must be an object (got ${JSON.stringify(pr)}); problems log disabled`);
+  else if (pr !== undefined) {
+    if (pr.enabled !== undefined) {
+      if (typeof pr.enabled === "boolean") out.problems.enabled = pr.enabled;
+      else warnings.push(`debug.problems.enabled must be a boolean (got ${JSON.stringify(pr.enabled)}); using false`);
+    }
+    if (pr.path !== undefined) {
+      if (typeof pr.path === "string" && pr.path.trim()) out.problems.path = pr.path.trim();
+      else warnings.push(`debug.problems.path must be a non-empty string (got ${JSON.stringify(pr.path)}); using the default cache-dir path`);
+    }
   }
   return { debug: out, warnings };
 }

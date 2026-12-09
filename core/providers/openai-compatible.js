@@ -62,7 +62,7 @@ function makeOpenAICompatibleProvider(opts) {
       if (req.files && req.files.length) {
         try {
           // Defaults guard a bridge that returns only { blocks }.
-          ({ blocks = [], fileDelivery = [] } = bridge.inlineFiles(req.files, { roots: fileRoots(req) }));
+          ({ blocks = [], fileDelivery = [] } = bridge.inlineFiles(req.files, { roots: fileRoots(req), relativeRoots: [req.cwd || process.cwd()] }));
         } catch (e) {
           return toErrorResult(name, effectiveModel, started, /** @type {any} */ (e), () => ({ errorKind: "config", retryable: false }), { reasoningEffort: req.reasoningEffort ?? null });
         }

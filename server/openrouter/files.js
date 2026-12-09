@@ -33,8 +33,11 @@ function isProbablyText(buf) {
   return np / slice.length < 0.05;
 }
 
-function resolveUnderRoots(p, roots) {
+// `relativeRoots` (optional): the only roots a RELATIVE entry may resolve under. The unified
+// server adds one root per absolute entry; without this a relative path could match there.
+function resolveUnderRoots(p, roots, relativeRoots) {
   const isAbs = path.isAbsolute(p);
+  if (!isAbs && Array.isArray(relativeRoots) && relativeRoots.length) roots = relativeRoots;
   for (const root of roots) {
     const abs = isAbs ? p : path.join(root, p);
     try {
@@ -103,11 +106,11 @@ function inlineFiles(files, opts = {}) {
       if (buf.length > perFileCap) { row(entry, entry.path, false, `skipped (${buf.length} bytes > per-file cap ${perFileCap})`); continue; }
       addBuf(entry, entry.path, entry.path, buf, true);
     } else if (entry.path) {
-      const abs = resolveUnderRoots(entry.path, roots);
+      const abs = resolveUnderRoots(entry.path, roots, opts.relativeRoots);
       if (!abs) { row(entry, entry.path, false, "skipped (not found under roots)"); continue; }
       addFile(entry, abs, entry.path, path.basename(entry.path), entry.headBytes);
     } else if (entry.dir) {
-      const absDir = resolveUnderRoots(entry.dir, roots);
+      const absDir = resolveUnderRoots(entry.dir, roots, opts.relativeRoots);
       if (!absDir) { row(entry, entry.dir, false, "skipped (dir not found under roots)"); continue; }
       const exclude = entry.excludeReset === true ? (entry.exclude || []) : [...DEFAULT_EXCLUDE, ...(entry.exclude || [])];
       let walked;

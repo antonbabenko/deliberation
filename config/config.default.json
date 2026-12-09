@@ -74,6 +74,12 @@
     "maxAgeDays": 30,
     "captureText": false
   },
+  "debug": {
+    "enabled": false,
+    "problems": {
+      "enabled": false
+    }
+  },
   "orientation": {
     "enabled": true,
     "maxFiles": 6,

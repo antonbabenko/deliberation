@@ -400,7 +400,7 @@ function shouldInline(buf, mode) {
 // Set XAI_DISABLE_FILE_CACHE=1 to bypass the cache layer entirely.
 // `mode` controls inline-vs-upload (see shouldInline). Inline refs skip the
 // Files API entirely and are emitted as input_text by turnsToInput.
-async function uploadFile({ filePath, filename, apiKey, apiBase, ttl, roots, cwd, fetchImpl, cacheFile, mode, headBytes, hostBudgetRemainingMs, signal }) {
+async function uploadFile({ filePath, filename, apiKey, apiBase, ttl, roots, relativeRoots, cwd, fetchImpl, cacheFile, mode, headBytes, hostBudgetRemainingMs, signal }) {
   if (!isNonEmptyString(apiKey)) {
     const e = new Error("XAI_API_KEY is not set; cannot upload files.");
     e.code = "missing-auth";
@@ -415,7 +415,7 @@ async function uploadFile({ filePath, filename, apiKey, apiBase, ttl, roots, cwd
 
   let resolved;
   try {
-    resolved = resolvePathUnderRoots(filePath.replace(/\\/g, "/"), rootList, "file");
+    resolved = resolvePathUnderRoots(filePath.replace(/\\/g, "/"), rootList, "file", relativeRoots);
   } catch (err) {
     const e = new Error(`Cannot read file "${filePath}": ${(err && err.message) || err}`);
     e.code = "file-read";
@@ -642,7 +642,7 @@ async function resolveFiles(files, opts) {
     const rootList = (Array.isArray(opts.roots) && opts.roots.length)
       ? opts.roots
       : [require("node:fs").realpathSync(opts.cwd || process.cwd())];
-    const resolved = resolvePathUnderRoots(entry.dir.replace(/\\/g, "/"), rootList, "dir");
+    const resolved = resolvePathUnderRoots(entry.dir.replace(/\\/g, "/"), rootList, "dir", opts.relativeRoots);
     const include = entry.include || DEFAULT_INCLUDE;
     // Caller exclude is APPENDED to bridge defaults. Pass excludeReset: true to
     // replace defaults entirely (e.g., security review of tfstate / private keys).
@@ -1024,9 +1024,12 @@ function validateRoots(roots) {
   }
 }
 
-function resolvePathUnderRoots(p, roots, type) {
+// `relativeRoots` (optional): the only roots a RELATIVE entry may resolve under. The unified
+// server adds one root per absolute entry; without this a relative path could match there.
+function resolvePathUnderRoots(p, roots, type, relativeRoots) {
   const fsx = require("node:fs");
   const isAbs = path.isAbsolute(p);
+  if (!isAbs && Array.isArray(relativeRoots) && relativeRoots.length) roots = relativeRoots;
   for (const root of roots) {
     const abs = isAbs ? p : path.join(root, p);
     let realRoot, realAbs;
@@ -1397,6 +1400,7 @@ if (require.main === module) {
 // Test-only exports
 if (typeof module !== "undefined" && module.exports) {
   module.exports.classifyGrokError = classifyGrokError;
+  module.exports.resolvePathUnderRoots = resolvePathUnderRoots;
   module.exports.resolveReasoningEffort = resolveReasoningEffort;
   module.exports.buildInitialTurns = buildInitialTurns;
   module.exports.turnsToInput = turnsToInput;
