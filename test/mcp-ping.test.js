@@ -79,6 +79,7 @@ test("PM3: errors, unhealthy providers and a codex with no login are reported; t
   const out = await ping(srv);
   assert.equal(calls.some((c) => c.name === "codex"), false, "codex not called");
   assert.deepEqual(out.unavailable.map((/** @type {any} */ u) => u.name).sort(), ["bedrock:c", "codex"]);
+  assert.match(out.unavailable.find((/** @type {any} */ u) => u.name === "bedrock:c").fix, /doctor/, "an unhealthy record gets a fix too");
   assert.match(out.unavailable.find((/** @type {any} */ u) => u.name === "codex").fix, /codex-login/);
   const g = out.results.find((/** @type {any} */ r) => r.name === "grok");
   assert.deepEqual([g.ok, g.errorKind, g.message.length <= 300, g.tokensIn], [false, "auth", true, null]);
@@ -186,6 +187,29 @@ test("PM11: a spent host cap or a cancelled call sends nothing more", async () =
   } finally {
     if (saved === undefined) delete process.env.MCP_TOOL_TIMEOUT; else process.env.MCP_TOOL_TIMEOUT = saved;
   }
+});
+
+test("PM12: notifications/cancelled during a ping aborts the running call and leaves the next model on that provider uncalled", async () => {
+  /** @type {any[]} */ const calls = [];
+  /** @type {(v?: any) => void} */ let started = () => {};
+  const firstStarted = new Promise((r) => { started = r; });
+  let sawAbort = false;
+  const bedrock = { ...fake("bedrock", calls), async ask(/** @type {any} */ req) {
+    calls.push({ name: "bedrock", req });
+    started();
+    await new Promise((r) => req.signal.addEventListener("abort", r, { once: true }));
+    sawAbort = req.signal.aborted;
+    return { provider: "bedrock", model: req.model, isError: true, errorKind: "cancelled", retryable: false, message: "aborted", ms: 1 };
+  } };
+  const cfg = validateConfig({ version: 1, providers: { codex: { enabled: false }, gemini: { enabled: false }, grok: { enabled: false } }, models: { a: { provider: "bedrock", model: "m1" }, b: { provider: "bedrock", model: "m2" } } }, {}).resolved;
+  const srv = buildServer({ providers: [bedrock], getConfig: () => cfg });
+  const pending = srv.handle({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "ping-models", arguments: {} } });
+  await firstStarted;
+  await srv.handle({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 7 } });
+  const out = JSON.parse((await pending).result.content[0].text);
+  assert.equal(sawAbort, true, "running call got the abort");
+  assert.equal(calls.length, 1, "second model never called");
+  assert.equal(out.results.find((/** @type {any} */ r) => r.name === "bedrock:b").errorKind, "cancelled");
 });
 
 test("PM4: pings skip the result cache, and a reply other than pong is flagged", async () => {

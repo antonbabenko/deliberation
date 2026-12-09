@@ -11,6 +11,7 @@ const PING_PROMPT = "This is a connectivity check. Reply with exactly one word: 
 const MAX_MESSAGE_CHARS = 300;
 const MAX_REPLY_CHARS = 80;
 const CODEX_LOGIN_FIX = "run the codex-login tool (or /deliberation:codex-login), then ping again";
+const DOCTOR_FIX = "run /deliberation:doctor (or the doctor tool) for this provider's fix, then ping again";
 /** @param {string} name  provider or record name */
 const loginFix = (name) => (name.split(":")[0] === "codex" ? CODEX_LOGIN_FIX : "log this provider in, then ping again");
 
@@ -47,7 +48,7 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
 
   // Built-ins (codex, gemini, grok): the registry's own enabled + health filter, no records.
   const builtins = registry.selectForConsensus({ config: { ...config, openrouter: { ...or, models: [] } }, expert: "", unhealthy });
-  unavailable.push(...builtins.unavailable);
+  unavailable.push(...builtins.unavailable.map((/** @type {any} */ u) => ({ fix: DOCTOR_FIX, ...u })));
   for (const p of builtins.providers) {
     // A ping must never start a device login: report it instead.
     if (needsLogin.has(p.name)) unavailable.push({ name: p.name, reason: "no login yet", fix: loginFix(p.name) });
@@ -63,9 +64,9 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
     const base = byName.get(prov);
     // Config loading already drops records of a disabled provider; checked again so a ping never bills one.
     if (!providerEnabled(config, prov) || (prov === "openrouter" && or.enabled === false)) continue;
-    if (!base) { unavailable.push({ name, reason: `provider "${prov}" is not registered` }); continue; }
+    if (!base) { unavailable.push({ name, reason: `provider "${prov}" is not registered`, fix: `use a supported provider in models["${m.alias}"].provider` }); continue; }
     const reason = unhealthy.get(prov);
-    if (reason) { unavailable.push({ name, reason }); continue; }
+    if (reason) { unavailable.push({ name, reason, fix: DOCTOR_FIX }); continue; }
     if (needsLogin.has(prov)) { unavailable.push({ name, reason: "no login yet", fix: loginFix(name) }); continue; }
     targets.push({ p: pinAlias(base, m, prov === "openrouter" ? or.defaults : undefined, config), context: m.askAll === false ? "consensus" : "ask" });
   }
@@ -115,7 +116,7 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
       hostBudgetMs,
       tokensIn: r.usage && typeof r.usage.promptTokens === "number" ? r.usage.promptTokens : null,
       tokensOut: r.usage && typeof r.usage.completionTokens === "number" ? r.usage.completionTokens : null,
-      ...(r.isError ? {} : { reply: reply.slice(0, MAX_REPLY_CHARS), pong: /^pong\W*$/i.test(reply) }),
+      ...(r.isError ? {} : { reply: reply.slice(0, MAX_REPLY_CHARS), pong: /^pong[.!]?$/i.test(reply) }),
     };
   };
 

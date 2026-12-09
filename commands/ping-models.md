@@ -68,8 +68,7 @@ when one applies:
   `providers.bedrock.defaults.maxTokens`) or lower its reasoning effort.
 - `rate-limit`: the provider's quota; wait for its reset.
 
-Then one line per `unavailable` entry: `<name>: unavailable - <reason>`, with its `fix` when
-present.
+Then one line per `unavailable` entry: `<name>: unavailable - <reason>`, then its `fix`.
 
 End with one summary line from `summary`: `N answered, M failed, K unavailable`.
 

@@ -693,7 +693,7 @@ Each row of `results` has `name`, `context`, `model`, `reasoningEffort`, `timeou
 (what was left of the host's tool-call cap when the call started, `null` without a cap; the
 call's deadline was the smaller of it and `timeoutMs`),
 `tokensIn` / `tokensOut` (`null` for CLI providers, which report no usage), and `reply` (cut to
-80 characters) plus `pong` (the reply was "pong", ignoring case and trailing punctuation) on
+80 characters) plus `pong` (the reply was "pong", ignoring case, with at most one trailing `.` or `!`) on
 success. `summary` counts answered,
 failed and unavailable models. Every call is billed; a model with a high reasoning effort can
 spend hundreds of output tokens on the reply. `reply`, `message` and `reason` are provider text:
