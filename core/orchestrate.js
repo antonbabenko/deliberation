@@ -221,6 +221,28 @@ function logProviderResult(logger, tool, r) {
       cached:r.cached, ...r.provenance,
     });
   } catch { /* logging must never break a call */ }
+  logProblems(logger, tool, r);
+}
+
+/**
+ * Emit one `problem` event per attachment the voice did not receive and one for a failed
+ * call, so a skipped file or an error is on disk even when the host never shows it. Never throws.
+ * @param {Logger} logger
+ * @param {string} tool
+ * @param {DelegationResult} r
+ */
+function logProblems(logger, tool, r) {
+  if (r.cached) return;
+  const base = { event: "problem", tool, provider: r.provider, model: r.model, ...(r.provenance ? { runId: r.provenance.runId, configId: r.provenance.configId, callId: r.provenance.callId } : {}) };
+  try {
+    const notes = /** @type {any} */ (r).fileNotes;
+    for (const n of Array.isArray(notes) ? notes : []) {
+      logger.logEvent({ ...base, at: Date.now(), kind: "file_not_delivered", path: n && n.path, reason: n && n.reason });
+    }
+    if (r.isError) {
+      logger.logEvent({ ...base, at: Date.now(), kind: "provider_error", errorKind: r.errorKind, errorCode: r.transportCode, message: r.message });
+    }
+  } catch { /* logging must never break a call */ }
 }
 
 /**

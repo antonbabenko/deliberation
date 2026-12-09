@@ -44,6 +44,10 @@
  * @property {number} [voices]
  * @property {string} [errorCode]      // sanitized failure kind (errno or "write_failed") - NEVER err.message
  * @property {string} [loopSessionId]  // ephemeral consensus-step loop id, for failure correlation only
+ * @property {string} [kind]     // "problem" events only: "file_not_delivered" | "provider_error"
+ * @property {string} [path]     // "problem" events only: the attachment path as the caller gave it
+ * @property {string} [reason]   // "problem" events only: why the bridge did not deliver it
+ * @property {string} [message]  // "problem" events only: the provider's error message, capped
  */
 
 /**
@@ -99,6 +103,8 @@ function createFileLogger(path) {
   const fs = require("node:fs");
   return {
     logEvent(event) {
+      // Problem events go to the problems log only; the metrics log keeps its own shape.
+      if (event && event.event === "problem") return;
       try {
         fs.appendFileSync(path, JSON.stringify(sanitizeEvent(event)) + "\n");
       } catch {
@@ -127,4 +133,42 @@ function composeLoggers(sinks) {
   };
 }
 
-module.exports = { NULL_LOGGER, createFileLogger, composeLoggers, sanitizeEvent, ALLOWED_KEYS };
+/**
+ * Keys a problems-log record may carry. Unlike the metrics log it names the file and the
+ * error, which is what makes it useful to read; it still never carries prompt or answer text.
+ */
+const PROBLEM_KEYS = Object.freeze([
+  "event", "at", "kind", "tool", "provider", "model", "path", "reason", "errorKind", "errorCode", "message",
+  "runId", "configId", "callId",
+]);
+
+/** Longest provider error message kept in a problems record. */
+const PROBLEM_MESSAGE_MAX = 500;
+
+/**
+ * A file sink for `problem` events only (`debug.problems`): one JSON line per attachment a
+ * voice did not receive and per failed provider call. Other events are ignored. Never throws.
+ * @param {string} path  absolute path to the JSONL problems log
+ * @returns {Logger}
+ */
+function createProblemLogger(path) {
+  const fs = require("node:fs");
+  return {
+    logEvent(event) {
+      if (!event || event.event !== "problem") return;
+      try {
+        /** @type {Record<string, unknown>} */
+        const out = {};
+        const src = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (event));
+        for (const k of PROBLEM_KEYS) if (src[k] !== undefined) out[k] = src[k];
+        if (typeof out.message === "string" && out.message.length > PROBLEM_MESSAGE_MAX) out.message = out.message.slice(0, PROBLEM_MESSAGE_MAX) + "...";
+        fs.mkdirSync(require("node:path").dirname(path), { recursive: true });
+        fs.appendFileSync(path, JSON.stringify(out) + "\n");
+      } catch {
+        // Never throw from logging.
+      }
+    },
+  };
+}
+
+module.exports = { NULL_LOGGER, createFileLogger, createProblemLogger, composeLoggers, sanitizeEvent, ALLOWED_KEYS, PROBLEM_KEYS };

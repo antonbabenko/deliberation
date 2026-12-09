@@ -634,6 +634,26 @@ reset, undici's own header ceiling and a local throw - four different fixes behi
 label - in the only place provider health is actually diagnosed. It is a bare errno /
 undici symbol, never a message, so it is content-free like every other logged key.
 
+### Problems log (`debug.problems`, OFF by default)
+
+`"debug": { "problems": { "enabled": true, "path": "..." } }` turns on a second JSONL file,
+`<XDG cache>/deliberation/problems.jsonl` by default (`DELIBERATION_PROBLEMS_LOG`
+overrides it; `debug.problems.path` overrides both). It does not need `debug.enabled`.
+`core/orchestrate.js` emits a `problem` event next to every `provider_result`:
+
+| `kind` | When | Extra keys |
+|---|---|---|
+| `file_not_delivered` | one per `fileNotes` row of a result: an attachment the voice's bridge skipped | `path`, `reason` |
+| `provider_error` | the call (or a retried attempt) failed | `errorKind`, `errorCode`, `message` (first 500 characters) |
+
+Every record also has `at`, `tool`, `provider`, `model` and the run ids. The sink
+(`createProblemLogger`) keeps only those keys (`PROBLEM_KEYS`), creates the directory, and
+never throws. Unlike the metrics log it records file paths and provider error text, so it
+is opt-in and stays on local disk; prompts and answers never reach it. The metrics log
+ignores `problem` events. The live notification sink sends them at level `warning`. A
+cached result emits none. Standalone bridge tools (`openrouter`, `grok`, `gemini`) do not
+write it.
+
 ### In-session result cache
 
 `core/result-cache.js` is an in-memory (process-lifetime) dedup cache wired to the advisory
@@ -902,7 +922,12 @@ OpenRouter bridge accepts the same field on `path` entries.
 A `path` or `dir` resolves against the top-level `roots[]` array (absolute directories,
 first-root-wins for relative entries) or, when `roots` is omitted, against `cwd`. A
 path that resolves outside every declared root is refused (no exfiltration); symlinks
-that escape via `realpath` are also refused. An oversize file (>48 MB) returns
+that escape via `realpath` are also refused. On the unified server (`ask-all`, `ask-one`,
+`consensus`, the expert tools) there is no `roots` argument: `core/file-roots.js` uses
+`cwd` plus the folder of each absolute `path` and each absolute `dir`, for Grok and for the
+OpenAI-compatible providers (OpenRouter, Bedrock, Ollama, LM Studio). The host picks `cwd`
+too, so containing an absolute path to `cwd` protected nothing; it only dropped files the
+host asked for from the inline voices while Codex and Gemini read them from disk. An oversize file (>48 MB) returns
 `file-too-large`.
 
 ### Cross-repo example
