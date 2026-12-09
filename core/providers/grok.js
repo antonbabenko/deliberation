@@ -1,4 +1,6 @@
 "use strict";
+
+const { fileRoots } = require("../file-roots.js");
 /** @typedef {import("../types.js").Provider} Provider */
 const { toErrorResult } = require("../provider.js");
 
@@ -49,7 +51,7 @@ function makeGrokProvider(opts = {}) {
         const out = (req && req.files && req.files.length)
           ? await bridge.runWithFiles({
               files: req.files, prompt: req.prompt, "developer-instructions": req.developerInstructions,
-              apiKey, apiBase, model, reasoningEffort, timeout: timeoutMs, cwd: req.cwd,
+              apiKey, apiBase, model, reasoningEffort, timeout: timeoutMs, cwd: req.cwd, roots: fileRoots(req),
               hostBudgetRemainingMs: req.hostBudgetRemainingMs,signal:req.signal,deadlineAt:req.deadlineAt,
             })
           : await bridge.runGrok({

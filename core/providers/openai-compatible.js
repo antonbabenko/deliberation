@@ -1,4 +1,6 @@
 "use strict";
+
+const { fileRoots } = require("../file-roots.js");
 /** @typedef {import("../types.js").Provider} Provider */
 /** @typedef {import("../types.js").DelegationRequest} DelegationRequest */
 const crypto = require("node:crypto");
@@ -60,7 +62,7 @@ function makeOpenAICompatibleProvider(opts) {
       if (req.files && req.files.length) {
         try {
           // Defaults guard a bridge that returns only { blocks }.
-          ({ blocks = [], fileDelivery = [] } = bridge.inlineFiles(req.files, { roots: [req.cwd || process.cwd()] }));
+          ({ blocks = [], fileDelivery = [] } = bridge.inlineFiles(req.files, { roots: fileRoots(req) }));
         } catch (e) {
           return toErrorResult(name, effectiveModel, started, /** @type {any} */ (e), () => ({ errorKind: "config", retryable: false }), { reasoningEffort: req.reasoningEffort ?? null });
         }
