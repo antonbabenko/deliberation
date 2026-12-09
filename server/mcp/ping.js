@@ -78,15 +78,22 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
     const t0 = Date.now();
     // One target that throws must not cost the user the other rows.
     const capStart = typeof startedAt === "number" ? startedAt : t0;
+    // A cancelled tool call, or one whose host cap is spent, sends nothing more. Checked first and
+    // again after every await, so neither a failing resolver nor a slow probe can hide it.
+    const stopped = () => (signal && signal.aborted
+      ? { isError: true, errorKind: "cancelled", message: "not called: the tool call was cancelled", ms: 0 }
+      : hostCapSpent(capStart)
+        ? { isError: true, errorKind: "skipped", message: "not called: the host tool-call cap (MCP_TOOL_TIMEOUT) was used up by the models before it on this provider", ms: 0 }
+        : null);
     try {
       settings = (p.resolveSettings && p.resolveSettings({ prompt: "", context })) || {};
+    } catch { /* reported below if the call itself fails; the row just lacks configured values */ }
+    try {
       // Checked again right before the call: a provider that is down or needs a login now is never called.
-      // A cancelled tool call, or one whose host cap is spent, sends nothing more (each call is billed).
-      const h = signal && signal.aborted ? null : hostCapSpent(capStart) ? null : /** @type {any} */ (await p.health());
-      if (signal && signal.aborted) {
-        r = { isError: true, errorKind: "cancelled", message: "not called: the tool call was cancelled", ms: 0 };
-      } else if (hostCapSpent(capStart)) {
-        r = { isError: true, errorKind: "skipped", message: "not called: the host tool-call cap (MCP_TOOL_TIMEOUT) was used up by the models before it on this provider", ms: 0 };
+      const h = stopped() ? null : /** @type {any} */ (await p.health());
+      const stop = stopped();
+      if (stop) {
+        r = stop;
       } else if (!(h && h.ok)) {
         r = { isError: true, errorKind: "unavailable", message: (h && h.reason) || "health check failed", ms: 0 };
       } else if (h.needsLogin === true) {
@@ -95,7 +102,7 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
         r = await askOne(p, { prompt: PING_PROMPT, context, signal, noLogin: true }, { logger, tool: "ping-models", startedAt });
       }
     } catch (e) {
-      r = { isError: true, errorKind: "unknown", message: String((e && /** @type {any} */ (e).message) || e), ms: Date.now() - t0 };
+      r = stopped() || { isError: true, errorKind: "unknown", message: String((e && /** @type {any} */ (e).message) || e), ms: Date.now() - t0 };
     }
     const reply = typeof r.text === "string" ? r.text.trim() : "";
     return {
@@ -109,9 +116,10 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
       ms: r.ms,
       ok: !r.isError,
       ...(r.isError ? { errorKind: r.errorKind, message: String(r.message || "").slice(0, MAX_MESSAGE_CHARS) } : {}),
-      // Which limit a timeout hit: what was left of the host's tool-call cap, or the model's own timeout.
-      // The deadline the attempt behind this row ran under, as callProvider set it (after a retry: the retry's).
+      // The deadline the attempt behind this row ran under, and what set it, as callProvider
+      // recorded them (after a retry: the retry's). "host" = the host's tool-call cap.
       deadlineMs: r.provenance && typeof r.provenance.grantedTimeoutMs === "number" ? r.provenance.grantedTimeoutMs : null,
+      deadlineSource: (r.provenance && r.provenance.ceilingSource) || null,
       tokensIn: r.usage && typeof r.usage.promptTokens === "number" ? r.usage.promptTokens : null,
       tokensOut: r.usage && typeof r.usage.completionTokens === "number" ? r.usage.completionTokens : null,
       ...(r.isError ? {} : { reply: reply.slice(0, MAX_REPLY_CHARS), pong: /^pong[.!]?$/i.test(reply) }),

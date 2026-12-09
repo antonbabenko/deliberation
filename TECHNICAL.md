@@ -693,8 +693,9 @@ Each row of `results` has `name`, `context`, `model`, `reasoningEffort`, `timeou
 `maxTokens`, `ms`, `ok`, `errorKind` and `message` (cut to 300 characters) on failure,
 `deadlineMs` (the deadline the attempt behind the row ran under, as `callProvider` set it: the
 smallest of its timeout, an outer deadline and what was left of the host's tool-call cap;
-after a retry it is the retry's; `callProvider` records it on every result's
-`provenance.grantedTimeoutMs`),
+after a retry it is the retry's) and `deadlineSource` (what set it: `own`, `host`, `outer` or
+`shared`). `callProvider` records both on every result's `provenance` (`grantedTimeoutMs`,
+`ceilingSource`),
 `tokensIn` / `tokensOut` (`null` for CLI providers, which report no usage), and `reply` (cut to
 80 characters) plus `pong` (the reply was "pong", ignoring case, with at most one trailing `.` or `!`) on
 success. `summary` counts answered,
@@ -702,7 +703,8 @@ failed and unavailable models. Every call is billed; a model with a high reasoni
 spend hundreds of output tokens on the reply. `reply`, `message` and `reason` are provider text:
 the command shows them quoted and never acts on them. Once the tool call is cancelled, or the
 host cap has less than a call's 1-second floor left, a queued model is not called: its row
-says `cancelled` or `skipped`, so nothing is billed after the caller has stopped waiting. Nothing is journaled or persisted; with
+says `cancelled` or `skipped`, so no new call starts after the caller has stopped waiting. A
+call already running is aborted but may still be billed. Nothing is journaled or persisted; with
 `debug.enabled` each call is logged like any other.
 
 ### `analyze` (run analytics + tuning advice)

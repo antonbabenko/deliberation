@@ -368,7 +368,8 @@ async function callProvider(provider, req, logger, tool, cache, orientationFiles
   // same per-attempt granularity as logProviderResult's own retry logging.
   const attempt = async () => {
     const attemptReq=fitToHostBudget({ ...req, files: req.files ? req.files.map((f) => ({ ...f })) : undefined }, capStartedAt);
-    const ceiling = trace && trace.journal ? ceilingOf(attemptReq, deadlineOrigin, req) : {};
+    const ceil = ceilingOf(attemptReq, deadlineOrigin, req);
+    const ceiling = trace && trace.journal ? ceil : {};
     const granted=Math.min(attemptReq.timeoutMs??Infinity,attemptReq.deadlineAt===undefined?Infinity:attemptReq.deadlineAt-Date.now(),attemptReq.hostBudgetRemainingMs??Infinity);
     if(Number.isFinite(granted))attemptReq.timeoutMs=Math.max(1,granted);
     const callId = traceCallStart(trace, provider.name, attemptReq, { ...size, ...ceiling });
@@ -385,8 +386,8 @@ async function callProvider(provider, req, logger, tool, cache, orientationFiles
         retryable: false, message: String((e && /** @type {any} */ (e).message) || e), ms: Date.now() - started,
       };
     }
-    // grantedTimeoutMs: the deadline this attempt actually ran under (own timeout, outer deadline or host cap, whichever was shortest).
-    res={...res,provenance:{...req.provenance,callId,attemptId:require('node:crypto').randomUUID(),...(Number.isFinite(granted)?{grantedTimeoutMs:attemptReq.timeoutMs}:{})}};
+    // grantedTimeoutMs / ceilingSource: the deadline this attempt ran under and what set it (own timeout, host cap, outer or shared deadline).
+    res={...res,provenance:{...req.provenance,callId,attemptId:require('node:crypto').randomUUID(),...(Number.isFinite(granted)?{grantedTimeoutMs:attemptReq.timeoutMs,ceilingSource:ceil.ceilingSource}:{})}};
     traceCallEnd(trace, callId, res);
     return res;
   };

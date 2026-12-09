@@ -148,7 +148,8 @@ test("PM9: a login lost after the probe is caught at dispatch; the deadline the 
     assert.equal(calls.some((c) => c.name === "bedrock"), false);
     const g = out.results.find((/** @type {any} */ r) => r.name === "grok");
     assert.ok(g.deadlineMs > 0 && g.deadlineMs <= 55000, "the call ran under the remaining host cap");
-    assert.ok(g.deadlineMs < g.timeoutMs, "so the cap, not the model timeout, set the deadline");
+    assert.ok(g.deadlineMs < g.timeoutMs);
+    assert.equal(g.deadlineSource, "host", "the cap, not the model timeout, set the deadline");
   } finally {
     if (saved === undefined) delete process.env.MCP_TOOL_TIMEOUT; else process.env.MCP_TOOL_TIMEOUT = saved;
   }
@@ -232,6 +233,27 @@ test("PM13: every ping carries noLogin; after a retry the row reports the retry'
   } finally {
     if (saved === undefined) delete process.env.MCP_TOOL_TIMEOUT; else process.env.MCP_TOOL_TIMEOUT = saved;
   }
+});
+
+test("PM14: without a host cap the model's own timeout is the deadline source; a cancel beats a throwing resolver", async () => {
+  /** @type {any[]} */ const calls = [];
+  const cfg = validateConfig({ version: 1, providers: { codex: { enabled: false }, gemini: { enabled: false } } }, {}).resolved;
+  const grok = fake("grok", calls, { answer: () => ({ model: "g", isError: true, errorKind: "timeout", retryable: false, message: "t" }) });
+  const saved = process.env.MCP_TOOL_TIMEOUT;
+  delete process.env.MCP_TOOL_TIMEOUT;
+  try {
+    const out = await ping(buildServer({ providers: [grok], getConfig: () => cfg }));
+    assert.equal(out.results[0].deadlineSource, "own", "a few ms of clock drift is not the host cap");
+  } finally {
+    if (saved !== undefined) process.env.MCP_TOOL_TIMEOUT = saved;
+  }
+  const { runPing } = require("../server/mcp/ping.js");
+  const { makeRegistry } = require("../core/registry.js");
+  const thrower = { ...fake("grok", calls), resolveSettings() { throw new Error("boom"); } };
+  const ac = new AbortController();
+  ac.abort();
+  const res = await runPing({ registry: makeRegistry(/** @type {any} */ ([thrower])), providers: /** @type {any} */ ([thrower]), config: cfg, probeHealth: async () => ({ unhealthy: new Map(), needsLogin: new Set() }), askOne: async () => { throw new Error("must not be called"); }, startedAt: Date.now(), signal: ac.signal });
+  assert.equal(res.results[0].errorKind, "cancelled");
 });
 
 test("PM4: pings skip the result cache, and a reply other than pong is flagged", async () => {
