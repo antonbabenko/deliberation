@@ -1,3 +1,10 @@
+## [4.9.1](https://github.com/antonbabenko/deliberation/compare/v4.9.0...v4.9.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* keep token usage on failed calls and say how to fix an output limit spent on reasoning ([#323](https://github.com/antonbabenko/deliberation/issues/323)) ([9ae0e64](https://github.com/antonbabenko/deliberation/commit/9ae0e645124f8cc51806590e2c0f5110cb049093))
+
 ## [4.9.0](https://github.com/antonbabenko/deliberation/compare/v4.8.1...v4.9.0) (2026-12-08)
 
 
@@ -25,11 +32,4 @@
 ### Bug Fixes
 
 * close the Bedrock consensus-review findings ([#313](https://github.com/antonbabenko/deliberation/issues/313)) ([e83b0c0](https://github.com/antonbabenko/deliberation/commit/e83b0c0696944cf2e0499a15bd84452276cc3903)), closes [#310](https://github.com/antonbabenko/deliberation/issues/310)
-
-## [4.7.0](https://github.com/antonbabenko/deliberation/compare/v4.6.4...v4.7.0) (2026-12-06)
-
-
-### Features
-
-* add Amazon Bedrock provider ([#310](https://github.com/antonbabenko/deliberation/issues/310)) ([9a429de](https://github.com/antonbabenko/deliberation/commit/9a429de31cf6ba79caf6d73e981985c1403b3e27))
 
