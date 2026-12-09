@@ -932,7 +932,8 @@ A `path` or `dir` resolves against the top-level `roots[]` array (absolute direc
 first-root-wins for relative entries) or, when `roots` is omitted, against `cwd`. A
 path that resolves outside every declared root is refused (no exfiltration); symlinks
 that escape via `realpath` are also refused. On the unified server (`ask-all`, `ask-one`,
-`consensus`, the expert tools) there is no `roots` argument: `core/file-roots.js` uses
+`consensus`, the expert tools; `consensus-step` review files are read by the server inside
+`cwd` and never reach this resolver) there is no `roots` argument: `core/file-roots.js` uses
 `cwd` for every entry, plus roots for that entry alone (`ENTRY_ROOTS`, a symbol key the
 bridges read and a JSON argument cannot set), for Grok and for the OpenAI-compatible providers
 (OpenRouter, Bedrock, Gemini on an API key, Ollama, LM Studio). An absolute `path` gets its

@@ -94,10 +94,11 @@ Fan-out and single-provider:
   voice's verdict is parsed from; the standalone OpenRouter and Grok tools add one bounded
   trailing line, `[attachments not delivered: ...]`, to their content text. On `ask-all`,
   `ask-one`, `consensus` and the expert tools, a relative `files` path resolves under `cwd`
-  and an absolute path is read where it is (unless it is a symlink pointing out of its own
-  folder), so the HTTP providers get the same files that
+  and an absolute path is read where it is (a symlink is refused when its target leaves both
+  its own folder and `cwd`), so the HTTP providers get the same files that
   Codex and Gemini read from disk. `ask-all` also lists each voice that answered without some
-  of its files in a top-level `warnings[]`.
+  of its files in a top-level `warnings[]`. `consensus-step` `init` files are unchanged:
+  they must stay inside `cwd` and are read once by the server.
 - `panel` - return the exact provider names `ask-all` would dispatch for the current
   config + expert (enabled, healthy built-ins + eligible OpenRouter aliases, fanout cap
   applied), WITHOUT calling them. `unavailable[]` names enabled built-ins, and model records

@@ -47,6 +47,9 @@ test("FR1: scopeFiles gives each absolute entry its own roots and leaves relativ
   // path wins over dir, as in the bridges: a relative path never inherits the dir's root.
   const both = /** @type {any[]} */ (scopeFiles(/** @type {any} */ ([{ path: "x.md", dir: a }])));
   assert.equal(both[0][ENTRY_ROOTS], undefined);
+  // An empty path falls through to dir, as in the bridges' `if (entry.path)`.
+  const empty = /** @type {any[]} */ (scopeFiles(/** @type {any} */ ([{ path: "", dir: a }])));
+  assert.deepEqual(empty[0][ENTRY_ROOTS], [a]);
 });
 
 test("FR1b: a file named ..notes.md outside cwd is delivered", async () => {
