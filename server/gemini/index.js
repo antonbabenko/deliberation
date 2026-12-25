@@ -48,6 +48,10 @@ function cliAvailable() {
   return !AGY_TARGET.shim && commandOnPath(AGY_CMD);
 }
 const AGY_CMD = AGY_TARGET.cmd;
+const AGY_NOT_FOUND = "Antigravity CLI (agy) not found. Install from https://antigravity.google and run `agy` once to sign in.";
+// Cleared by the standalone startup check when neither the API key nor agy can serve a call: tools/list is
+// then empty, so the host sees a healthy server that advertises nothing it cannot serve.
+let toolsAvailable = true;
 /** Args that must lead agy's own argv (empty unless an interpreter was interposed). */
 const AGY_PREFIX_ARGS = AGY_TARGET.prefixArgs;
 // The built-in stays the PORTABLE router alias: concrete agy ids come and go per
@@ -759,7 +763,7 @@ async function runGeminiOnce(args, cwd, timeoutMs, recoveryGraceMs, opts = {}) {
       if (settled) return;
       settled = true;
       if (err.code === "ENOENT") {
-        reject(new Error("Antigravity CLI (agy) not found. Install from https://antigravity.google and run `agy` once to sign in."));
+        reject(new Error(AGY_NOT_FOUND));
       } else {
         reject(err);
       }
@@ -824,6 +828,8 @@ async function runGeminiOnce(args, cwd, timeoutMs, recoveryGraceMs, opts = {}) {
       // stdout Error: sentinel; then a generic message.
       let message;
       if (tooShort) message = `agy returned a stub, not an answer (${stub}): ${out.slice(0, 200)}`;
+      // sandbox-exec itself spawns, so a missing agy ends here and not in the ENOENT handler above.
+      else if (spawnPlan.osSandbox && /^sandbox-exec: execvp\(\) of .* failed: No such file or directory$/.test(trimmedErr)) message = AGY_NOT_FOUND;
       else if (trimmedErr) message = trimmedErr;
       else if (stdoutIsError(out)) message = out;
       else if (!out) message = `No output from agy`;
@@ -925,6 +931,10 @@ const handlers = {
 
   "tools/list": (id, _params, shouldRespond) => {
     if (!shouldRespond) return;
+    if (!toolsAvailable) {
+      sendResponse(id, { tools: [] });
+      return;
+    }
     sendResponse(id, {
       tools: [
         {
@@ -1212,12 +1222,13 @@ if (require.main === module) {
   // A found-but-unspawnable shim is a different problem from a missing install, and the
   // generic message below sends the user off to reinstall something they already have.
   // With the API key path selected agy is optional (needed only for workspace-write), so a
-  // missing agy is a warning, not a reason to exit.
+  // missing agy hides nothing. Without either, stay up with no tools: the plugin registers this
+  // server for everyone, so exiting showed a failed server to every user who has no Gemini.
   const agyOptional = apiSelected();
   const bootShimErr = agyShimError(AGY_TARGET, AGY_BIN);
   if (bootShimErr) {
     console.error(bootShimErr.message);
-    if (!agyOptional) process.exit(1);
+    toolsAvailable = agyOptional;
   } else {
     try {
       execFileSync(AGY_CMD, [...AGY_PREFIX_ARGS, "--help"], { stdio: "ignore" });
@@ -1225,8 +1236,8 @@ if (require.main === module) {
       if (agyOptional) {
         console.error("Antigravity CLI (agy) not found; advisory calls use the Gemini API key, workspace-write calls will fail.");
       } else {
-        console.error("Antigravity CLI (agy) not found. Set GEMINI_API_KEY (an AI Studio key from https://aistudio.google.com/apikey), or install agy from https://antigravity.google and run `agy` once to sign in.");
-        process.exit(1);
+        console.error("Antigravity CLI (agy) not found. Set GEMINI_API_KEY (an AI Studio key from https://aistudio.google.com/apikey), or install agy from https://antigravity.google and run `agy` once to sign in. No Gemini tools are listed until you do that and restart the server.");
+        toolsAvailable = false;
       }
     }
   }

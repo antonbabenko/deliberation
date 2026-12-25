@@ -973,3 +973,48 @@ test("S5c: agyShimError turns a shim-only resolution into a missing-cli rejectio
   // The code must be one classifyGeminiError already understands, or the rejection lands as unknown.
   assert.deepEqual(classifyGeminiError(err.message, err.code), { errorKind: "missing-cli", retryable: false });
 });
+
+// --- startup without a usable Gemini (no API key, no agy) ---
+
+// All requests go out in one write at spawn, so they are queued before the boot check finishes.
+async function bootWithoutAgy(env = {}) {
+  const child = startBridge({ env: { AGY_BIN: "/nonexistent/agy", ...env } });
+  const responsesP = collectResponses(child);
+  let stderr = "";
+  child.stderr.on("data", (d) => { stderr += d; });
+  const exit = new Promise((resolve) => child.on("close", resolve));
+  child.stdin.on("error", () => {}); // a bridge that exits at boot closes the pipe under us
+  child.stdin.end([
+    { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
+    { jsonrpc: "2.0", id: 2, method: "tools/list" },
+    { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "gemini", arguments: { prompt: "hi", sandbox: "workspace-write" } } },
+  ].map((m) => JSON.stringify(m) + "\n").join(""));
+  const responses = await responsesP;
+  return { code: await exit, stderr, byId: (id) => responses.find((r) => r.id === id) };
+}
+
+test("B1: no key and no agy -> the bridge stays up, lists no tools, and a direct call is missing-cli", async () => {
+  const { code, stderr, byId } = await bootWithoutAgy();
+  assert.equal(code, 0, "no boot exit(1): the host would report a failed server in every session");
+  assert.ok(byId(1).result.serverInfo, "handshake completes");
+  assert.deepEqual(byId(2).result.tools, [], "never advertise tools that cannot be served");
+  assert.equal(byId(3).result.isError, true);
+  assert.equal(byId(3).result.errorKind, "missing-cli");
+  assert.match(stderr, /GEMINI_API_KEY/, "stderr still names the fix");
+});
+
+test("B2: with an API key a missing agy hides nothing", async () => {
+  const { byId } = await bootWithoutAgy({ GEMINI_API_KEY: "test-key" });
+  assert.deepEqual(byId(2).result.tools.map((t) => t.name), ["gemini", "gemini-reply"]);
+  assert.equal(byId(3).result.errorKind, "missing-cli", "workspace-write still needs agy");
+});
+
+test("B3: a missing agy is missing-cli on a read-only run too (sandbox-exec used to mask it as unknown)", async () => {
+  const child = startBridge({ env: { AGY_BIN: "/nonexistent/agy", DELIBERATION_DISABLE_OS_SANDBOX: "" } });
+  const responsesP = collectResponses(child);
+  child.stdin.on("error", () => {});
+  child.stdin.end(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "gemini", arguments: { prompt: "hi" } } }) + "\n");
+  const [r] = await responsesP;
+  assert.ok(r, "got a response");
+  assert.equal(r.result.errorKind, "missing-cli");
+});
