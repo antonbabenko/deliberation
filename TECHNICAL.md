@@ -1226,8 +1226,8 @@ Bedrock rejects OpenRouter's `reasoning: { effort }` object, so this provider se
 a model's own range applies (Amazon Ergo-1.0 accepts `low` to `max` but reasons at a fixed level); `none` omits the field, as
 on the Grok provider, because Ergo answers `400` to it. A record's `maxTokens` goes out as
 `max_completion_tokens`, and each Bedrock request reserves that whole limit against the
-account quota. Errors are labelled `Bedrock API error <status>`. A record whose `apiKeyEnv` is
-unset is reported in `panel.unavailable` and never dispatched, and it does not take a
+account quota. Errors are labelled `Bedrock API error <status>`. With no `apiKeyCommand`, a
+record whose `apiKeyEnv` is unset is reported in `panel.unavailable` and never dispatched, and it does not take a
 `routing.maxFanout` slot.
 
 `apiKeyCommand` (`core/key-command.js`) is for keys that expire while the server runs. The first
