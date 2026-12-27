@@ -154,3 +154,14 @@ test("KC12: a program that ignores SIGTERM is killed at the limit, and the next 
   await assert.rejects(kc.get(), /stopped after 1\.5s/);
   assert.equal(await kc.get(), "k2");
 });
+
+test("KC13: without a key command the configured timeout reaches the bridge unchanged", async () => {
+  /** @type {any} */ let seen;
+  const p = makeOpenAICompatibleProvider({
+    name: "bedrock", apiBase: "http://x", apiKeyEnv: "", resolveModel: () => "m",
+    bridge: { ...bridge, inlineFiles: () => { const end = Date.now() + 5; while (Date.now() < end); return { blocks: [] }; }, callOpenRouter: async (/** @type {any} */ a) => { seen = a; return { text: "hi" }; } },
+  });
+  await p.ask({ prompt: "p", files: [{ path: "x" }], timeoutMs: 60000, hostBudgetRemainingMs: 50000 });
+  assert.equal(seen.timeoutMs, 60000);
+  assert.equal(seen.hostBudgetRemainingMs, 50000);
+});

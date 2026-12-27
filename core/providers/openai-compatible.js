@@ -76,10 +76,11 @@ function makeOpenAICompatibleProvider(opts) {
         : bridge.buildInitialTurns(req.developerInstructions, req.prompt, blocks);
       try {
         const timeoutMs = typeof req.timeoutMs === "number" && req.timeoutMs > 0 ? req.timeoutMs : defaultTimeoutMs;
+        const viaCommand = keyCommand && !req.apiKey ? keyCommand : undefined;
         const call = (/** @type {string|undefined} */ apiKey) => {
           // Fetching a key and a rejected first try spend the same limits as the answer.
-          const spent = Date.now() - started;
-          if (req.signal?.aborted || (timeoutMs !== undefined && spent >= timeoutMs)) {
+          const spent = viaCommand ? Date.now() - started : 0;
+          if (viaCommand && (req.signal?.aborted || (timeoutMs !== undefined && spent >= timeoutMs))) {
             throw Object.assign(new Error(`${PROVIDER_LABELS[name] || name} timed out before the request was sent`), { code: "timeout" });
           }
           return bridge.callOpenRouter({
@@ -90,7 +91,6 @@ function makeOpenAICompatibleProvider(opts) {
             hostBudgetRemainingMs: spendHostBudget(req.hostBudgetRemainingMs, spent),signal:req.signal,
           });
         };
-        const viaCommand = keyCommand && !req.apiKey ? keyCommand : undefined;
         const apiKey = viaCommand ? await viaCommand.get() : req.apiKey || (apiKeyEnv ? process.env[apiKeyEnv] : undefined);
         const { text, usage, truncated } = await Promise.resolve(apiKey).then(call).catch(async (/** @type {any} */ e) => {
           if (!viaCommand || !(e && (e.status === 401 || e.status === 403))) throw e;
