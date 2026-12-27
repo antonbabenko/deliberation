@@ -1001,6 +1001,7 @@ test("B1: no key and no agy -> the bridge stays up, lists no tools, and a direct
   assert.equal(byId(3).result.isError, true);
   assert.equal(byId(3).result.errorKind, "missing-cli");
   assert.match(stderr, /GEMINI_API_KEY/, "stderr still names the fix");
+  assert.match(stderr, /No Gemini tools are listed until .* restart/, "stderr explains the empty tool list");
 });
 
 test("B2: with an API key a missing agy hides nothing", async () => {

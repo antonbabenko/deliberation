@@ -135,8 +135,9 @@ standalone bridge, a `gemini-reply` to a thread that started on the API path con
 the API path; asking for `workspace-write` on such a thread is an invalid-params error. Under
 `transport: "api"` one gate in front of `agy` refuses everything that would run it
 (`workspace-write`, or a reply to a thread the API path does not know) with invalid params.
-With the API path selected, the standalone bridge starts even when `agy` is missing (a
-stderr warning; `workspace-write` calls then fail). The per-call `model` argument of the
+With the API path selected, the standalone bridge lists its tools even when `agy` is missing (a
+stderr warning; `workspace-write` calls then fail). With neither, it stays connected but lists
+no tools. The per-call `model` argument of the
 standalone `gemini` tool is an agy id, so the API path ignores it and uses
 `providers.gemini.apiModel`.
 

@@ -1236,11 +1236,12 @@ if (require.main === module) {
       if (agyOptional) {
         console.error("Antigravity CLI (agy) not found; advisory calls use the Gemini API key, workspace-write calls will fail.");
       } else {
-        console.error("Antigravity CLI (agy) not found. Set GEMINI_API_KEY (an AI Studio key from https://aistudio.google.com/apikey), or install agy from https://antigravity.google and run `agy` once to sign in. No Gemini tools are listed until you do that and restart the server.");
+        console.error("Antigravity CLI (agy) not found. Set GEMINI_API_KEY (an AI Studio key from https://aistudio.google.com/apikey), or install agy from https://antigravity.google and run `agy` once to sign in.");
         toolsAvailable = false;
       }
     }
   }
+  if (!toolsAvailable) console.error("No Gemini tools are listed until you fix that and restart the server.");
 }
 
 // Test-only exports
