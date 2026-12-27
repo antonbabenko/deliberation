@@ -1,3 +1,10 @@
+## [4.11.0](https://github.com/antonbabenko/deliberation/compare/v4.10.2...v4.11.0) (2026-12-27)
+
+
+### Features
+
+* flag cut-off answers and refresh Bedrock keys with apiKeyCommand ([#330](https://github.com/antonbabenko/deliberation/issues/330)) ([5d1745f](https://github.com/antonbabenko/deliberation/commit/5d1745f90c561709aa6579095242f08ef234edd1))
+
 ## [4.10.2](https://github.com/antonbabenko/deliberation/compare/v4.10.1...v4.10.2) (2026-12-27)
 
 
@@ -25,11 +32,4 @@
 ### Bug Fixes
 
 * keep token usage on failed calls and say how to fix an output limit spent on reasoning ([#323](https://github.com/antonbabenko/deliberation/issues/323)) ([9ae0e64](https://github.com/antonbabenko/deliberation/commit/9ae0e645124f8cc51806590e2c0f5110cb049093))
-
-## [4.9.0](https://github.com/antonbabenko/deliberation/compare/v4.8.1...v4.9.0) (2026-12-08)
-
-
-### Features
-
-* **bedrock:** add providers.bedrock.region and providers.bedrock.defaults; fix doctor's Codex wording ([#320](https://github.com/antonbabenko/deliberation/issues/320)) ([6ba21e7](https://github.com/antonbabenko/deliberation/commit/6ba21e7649cd0453c3071fad5e8b86932205fe70))
 
