@@ -137,3 +137,20 @@ test("KC10: no request goes out once the key took the whole timeout or the call 
   assert.equal(/** @type {any} */ (await slow.ask({ prompt: "p", signal: ac.signal })).errorKind, "timeout");
   assert.equal(sent, 0);
 });
+
+test("KC11: an argument the OS cannot take is reported without the argument", async () => {
+  await assert.rejects(makeKeyCommand([process.execPath, "SECRET\0x"]).get(), (/** @type {any} */ e) => {
+    assert.equal(e.code, "missing-auth");
+    assert.match(e.message, /ERR_INVALID_ARG_VALUE/);
+    assert.doesNotMatch(e.message, /SECRET/);
+    return true;
+  });
+});
+
+test("KC12: a program that ignores SIGTERM is killed at the limit, and the next call runs it again", async () => {
+  const marker = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "keycmd-")), "ran");
+  const code = `const fs=require("fs");if(fs.existsSync(process.argv[1]))console.log("k2");else{fs.writeFileSync(process.argv[1],"");process.on("SIGTERM",()=>{});setInterval(()=>{},1000)}`;
+  const kc = makeKeyCommand([...node(code), marker], { timeoutMs: 1500 });
+  await assert.rejects(kc.get(), /stopped after 1\.5s/);
+  assert.equal(await kc.get(), "k2");
+});

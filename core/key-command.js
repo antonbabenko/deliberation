@@ -20,15 +20,22 @@ function keyError(why) {
  * relative path would load the repo's own files. A failure reports the exit code only: the
  * program's output and its arguments can hold a secret, and the message reaches the host.
  * @param {string[]} argv
+ * @param {number} timeoutMs
  * @returns {Promise<string>}
  */
-function runArgv([file, ...args]) {
+function runArgv([file, ...args], timeoutMs) {
   return new Promise((resolve, reject) => {
-    execFile(file, args, { cwd: os.homedir(), timeout: KEY_COMMAND_TIMEOUT_MS, maxBuffer: KEY_COMMAND_MAX_BYTES, windowsHide: true }, (err, stdout) => {
-      if (!err) return resolve(stdout);
-      const why = err.killed ? `stopped after ${KEY_COMMAND_TIMEOUT_MS / 1000}s or too much output` : typeof err.code === "number" ? `exit code ${err.code}` : String(err.code || err.signal || "unknown error");
-      reject(keyError(`failed (${why}); run it in a terminal to see why (often an expired AWS login)`));
-    });
+    const fail = (/** @type {string} */ why) => reject(keyError(`failed (${why}); run it in a terminal to see why (often an expired AWS login)`));
+    try {
+      // SIGKILL: a program that ignores SIGTERM would leave every later call waiting on this run.
+      execFile(file, args, { cwd: os.homedir(), timeout: timeoutMs, killSignal: "SIGKILL", maxBuffer: KEY_COMMAND_MAX_BYTES, windowsHide: true }, (err, stdout) => {
+        if (!err) return resolve(stdout);
+        fail(err.killed ? `stopped after ${timeoutMs / 1000}s or too much output` : typeof err.code === "number" ? `exit code ${err.code}` : String(err.code || err.signal || "unknown error"));
+      });
+    } catch (e) {
+      // A bad argument (a NUL byte) throws here, with the argument in the message: report the code only.
+      fail(String((e && /** @type {any} */ (e).code) || "could not start"));
+    }
   });
 }
 
@@ -40,14 +47,14 @@ function runArgv([file, ...args]) {
 
 /**
  * @param {string[]} argv
- * @param {{run?: (argv: string[]) => Promise<string>}} [opts]  run: test seam
+ * @param {{run?: (argv: string[], timeoutMs: number) => Promise<string>, timeoutMs?: number}} [opts]  test seams
  * @returns {KeyCommand}
  */
-function makeKeyCommand(argv, { run = runArgv } = {}) {
+function makeKeyCommand(argv, { run = runArgv, timeoutMs = KEY_COMMAND_TIMEOUT_MS } = {}) {
   let key = "";
   /** @type {(Promise<string>|null)} */ let inflight = null;
   const fetchKey = async () => {
-    const out = (await run(argv)).trim();
+    const out = (await run(argv, timeoutMs)).trim();
     if (!out) throw keyError("printed no key");
     // The key becomes an HTTP header value: a banner or a second line is a setup mistake.
     if (/\s/.test(out)) throw keyError("printed more than one word; it must print only the key");
