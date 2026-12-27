@@ -1,3 +1,10 @@
+## [4.10.2](https://github.com/antonbabenko/deliberation/compare/v4.10.1...v4.10.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* **gemini:** stay up with no tools when Gemini is unavailable ([#328](https://github.com/antonbabenko/deliberation/issues/328)) ([984f4eb](https://github.com/antonbabenko/deliberation/commit/984f4eb1c0ebea8475d34abc499ba129ffd7f653))
+
 ## [4.10.1](https://github.com/antonbabenko/deliberation/compare/v4.10.0...v4.10.1) (2026-12-09)
 
 
@@ -25,11 +32,4 @@
 ### Features
 
 * **bedrock:** add providers.bedrock.region and providers.bedrock.defaults; fix doctor's Codex wording ([#320](https://github.com/antonbabenko/deliberation/issues/320)) ([6ba21e7](https://github.com/antonbabenko/deliberation/commit/6ba21e7649cd0453c3071fad5e8b86932205fe70))
-
-## [4.8.1](https://github.com/antonbabenko/deliberation/compare/v4.8.0...v4.8.1) (2026-12-08)
-
-
-### Bug Fixes
-
-* **dashboard:** show Bedrock key status and model names; sync docs and site ([#318](https://github.com/antonbabenko/deliberation/issues/318)) ([983a124](https://github.com/antonbabenko/deliberation/commit/983a12480ebe220ff1a5ab75528f1cea03bda416))
 
