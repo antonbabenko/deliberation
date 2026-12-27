@@ -410,3 +410,17 @@ test("O-fake-text: a caller's `text` on a files entry is ignored; the file is re
     assert.doesNotMatch(bodies[0], /MADE UP/);
   } finally { child.kill(); server.close(); }
 });
+
+test("O-cut: a cut-off answer is flagged and says so in one trailing line", async () => {
+  const { server, base } = await startMock((req, res) => reply(res, 200, { choices: [{ message: { content: "partial" }, finish_reason: "length" }] }));
+  const file = writeConfig({ version: 1, openrouter: { enabled: true, apiBase: base, models: [{ alias: "m1", model: "a/b" }] } });
+  const child = startBridge({ DELIBERATION_CONFIG: file, OPENROUTER_API_KEY: "k" });
+  const c = rpc(child);
+  try {
+    await c.request({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    const r = await c.request({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "openrouter", arguments: { prompt: "q", alias: "m1" } } });
+    assert.match(r.result.content[0].text, /^partial\n\n\[answer cut off .*\]$/);
+    assert.equal(r.result.truncated, true);
+    assert.equal(r.result.isError, undefined);
+  } finally { child.kill(); server.close(); }
+});

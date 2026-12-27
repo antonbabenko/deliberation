@@ -14,7 +14,7 @@
 const DEFAULT_TIMEOUT_MS = 180_000;
 const MAX_MS = 600_000;
 
-const { parseRetryAfterMs, fetchFailureError } = require("../../core/provider.js");
+const { parseRetryAfterMs, fetchFailureError, TRUNCATED_NOTE } = require("../../core/provider.js");
 const { clampToHostBudget, annotateTimeout } = require("../../core/host-budget.js");
 const { groundingNote } = require("../../core/grounding.js");
 
@@ -63,11 +63,14 @@ function parseCompletion(data) {
   const finish = choice && typeof choice.finish_reason === "string" ? choice.finish_reason : "";
   const why = text === null ? "no assistant message content in choices[0]" : "empty assistant content";
   // A reasoning model can spend the whole limit on reasoning and return no answer at all.
-  const hint = finish === "length" ? " - the output limit ran out (raise the record's maxTokens up to the model's maximum, or lower its reasoningEffort)" : "";
+  const hint = finish === "length" ? " - the output limit ran out (raise the record's maxTokens up to the model's maximum, or lower its reasoningEffort if the model honors it)" : "";
   throw fail(`${why}${finish ? ` (finish_reason: ${finish})` : ""}${hint}`);
 }
 
-// One chat/completions call. Returns { text }. Errors carry .status and/or .code.
+// finish_reason values that mean the answer stops before its end.
+const CUT_OFF_REASONS = new Set(["length", "content_filter"]);
+
+// One chat/completions call. Returns { text, usage, truncated? }. Errors carry .status and/or .code.
 // label: provider name in error messages. reasoningParam "reasoning_effort" sends the plain
 // OpenAI field (the Gemini API) instead of OpenRouter's `reasoning: {effort}` object.
 // maxTokens: output limit, sent as maxTokensParam ("max_tokens"; Bedrock uses "max_completion_tokens").
@@ -134,7 +137,8 @@ async function callOpenRouter({ apiBase, apiKey, model, preset, messages, reason
   // `usage` is normalized for the debug log only (token counts); never displayed.
   const usage = normalizeUsage(data && data.usage);
   try {
-    return { text: parseCompletion(data), usage };
+    const text = parseCompletion(data);
+    return { text, usage, ...(CUT_OFF_REASONS.has(data.choices[0].finish_reason) ? { truncated: true } : {}) };
   } catch (e) {
     // Keep the token counts on a failed parse: they show whether the output limit was spent.
     if (usage) /** @type {any} */ (e).usage = usage;
@@ -488,7 +492,8 @@ const handlers = {
         const fileNotes = fileDelivery.filter((r) => !r.delivered);
         // A client that forwards only `content` still sees the skips, as one bounded trailing line.
         const tail = fileNotes.length ? `\n\n[attachments not delivered: ${undeliveredSummary(fileNotes)}]` : "";
-        sendResponse(id, { content: [{ type: "text", text: out.text + tail }], threadId, ...(fileNotes.length ? { fileNotes } : {}) });
+        const cut = out.truncated ? `\n\n[${TRUNCATED_NOTE}]` : "";
+        sendResponse(id, { content: [{ type: "text", text: out.text + cut + tail }], threadId, ...(out.truncated ? { truncated: true } : {}), ...(fileNotes.length ? { fileNotes } : {}) });
       }
       logCall(id, name, "ok", Date.now() - startedAt);
     } catch (e) {

@@ -247,9 +247,11 @@ function normVerdict(tok) { return /** @type {any} */ (tok.replace(/\s+/g, "_").
  *
  * This drives the consensus loop's convergence rule.
  * @param {string} text
+ * @param {boolean} [truncated]  the text was cut off: with issues listed, its verdict is at least
+ *   REQUEST_CHANGES; without, an APPROVE is dropped (null), since the missing part may object
  * @returns {ParsedReview}
  */
-function parseReview(text) {
+function parseReview(text, truncated = false) {
   const raw = safeString(text);
   // Drop fenced code blocks so a reviewer's quoted/fenced example cannot hijack
   // the verdict.
@@ -259,7 +261,24 @@ function parseReview(text) {
     if (FENCE_RE.test(ln)) { inFence = !inFence; continue; }
     if (!inFence) lines.push(ln);
   }
-  return { verdict: resolveVerdict(lines), criticalIssues: resolveIssues(lines) };
+  const verdict = resolveVerdict(lines), criticalIssues = resolveIssues(lines);
+  if (!truncated || verdict === "REQUEST_CHANGES" || verdict === "REJECT") return { verdict, criticalIssues };
+  return { verdict: criticalIssues.length ? "REQUEST_CHANGES" : null, criticalIssues };
+}
+
+const TRUNCATED_NOTE = "answer cut off before its end, usually by the output limit; for a model record, raise its maxTokens";
+
+/**
+ * A consensus vote from a cut-off review: it can object, not approve. One that raises an issue
+ * or asks for changes passes through; any other becomes a failed voice, outside the quorum.
+ * A complete or failed result is returned as is.
+ * @param {import("./types.js").DelegationResult} r
+ * @returns {import("./types.js").DelegationResult}
+ */
+function settleTruncated(r) {
+  if (r.isError || !r.truncated || parseReview(r.text, true).verdict) return r;
+  const { text: _text, threadId: _threadId, isError: _isError, truncated: _truncated, ...rest } = r;
+  return { ...rest, isError: true, errorKind: "truncated", retryable: false, message: TRUNCATED_NOTE };
 }
 
 /**
@@ -383,5 +402,5 @@ module.exports = {
   transportCodeOf,
   UNDICI_TIMEOUT_CODES,
   REVIEW_CATEGORIES,
-  parseReview,
+  parseReview, settleTruncated, TRUNCATED_NOTE,
 };

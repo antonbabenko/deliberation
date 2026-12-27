@@ -88,8 +88,8 @@ function makeResultCache(opts = {}) {
       return e.result;
     },
     set(providerName, req, result) {
-      // Only successes are cacheable; an error must stay retryable.
-      if (!result || result.isError) return;
+      // Only complete successes are cacheable; an error or a cut-off answer must stay retryable.
+      if (!result || result.isError || result.truncated) return;
       const k = keyFor(providerName, req);
       // Stamp `cached:true` + `ms:0` so a hit is visibly distinct downstream.
       map.set(k, { result: { .../** @type {DelegationSuccess} */ (result), cached: true, ms: 0 }, at: Date.now() });

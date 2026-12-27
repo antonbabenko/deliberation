@@ -242,11 +242,18 @@ These apply to every MCP host, not just Claude Code:
   back to `providers.bedrock.defaults` (efforts, temperature, `maxTokens`, `timeout`) for any
   field they do not set; Ollama and LM Studio records use their own fields. A record's `maxTokens` sets the output limit
   (`max_completion_tokens` on Bedrock, `max_tokens` elsewhere); AWS documents at least 8192
-  for Amazon Ergo-1.0. An empty completion from any OpenAI-compatible provider
+  for Amazon Ergo-1.0, and reviews need more (start at 32768). An empty completion from any OpenAI-compatible provider
   fails with `errorKind: "parse"` and names `finish_reason`. A record whose provider is
   unhealthy (Bedrock with no key) is listed in `panel.unavailable` and takes no
   `routing.maxFanout` slot; a keyless proxy behind `providers.openrouter.apiBase` counts as
-  healthy without `OPENROUTER_API_KEY`.
+  healthy without `OPENROUTER_API_KEY`. `providers.bedrock.apiKeyCommand` names a program that
+  prints the Bedrock key; the server runs it again when Bedrock rejects the key, so a short-term
+  key can expire without a restart.
+- **Cut-off answers** - a result with `truncated: true` stops before its end, usually at the output
+  limit. It is not an error and its text is partial: say so when you use it, and suggest a higher
+  `maxTokens` on the model record. `warnings[]` names each such voice. In consensus a cut-off review
+  can object but not approve: without an objection it becomes a failed voice with
+  `errorKind: "truncated"`. HTTP providers only; Codex and `agy` do not report it.
 - **OpenRouter presets** - set presets by ID via `providers.openrouter.preset`, `providers.openrouter.defaults.preset`, or `models.<id>.preset` (or pass `preset` directly) to apply upstream provider routing rules (such as price-based sorting to save cost, or automatic fallback routing) and parameter defaults.
 - **Retries** - a failed call is retried once, and only for `network`, `rate-limit` (waiting
   for the upstream's `Retry-After`), and `empty` (a provider that exited clean but returned a

@@ -198,9 +198,35 @@ startup. Your records' model and inference profile IDs must be available in that
 
 Authentication is a Bedrock API key in `AWS_BEARER_TOKEN_BEDROCK` (override the variable
 name with `apiKeyEnv`). Either a long-term key from the Bedrock console or a short-term key
-from `aws-bedrock-token-generator` works; short-term keys expire after at most 12 hours,
-so restart the server with a fresh one. Without the key, Bedrock is skipped like any other
+from `aws-bedrock-token-generator` works. Without the key, Bedrock is skipped like any other
 unavailable provider.
+
+A short-term key expires after 12 hours, or earlier when the IAM session that made it ends. The
+server cannot see a new value of the variable, so set `apiKeyCommand` instead: a program and its
+arguments that print a key and nothing else. This example uses AWS's Python package
+(`pip install aws-bedrock-token-generator`):
+
+```json
+"providers": {
+  "bedrock": {
+    "region": "eu-west-1",
+    "apiKeyCommand": [
+      "python3", "-c",
+      "from aws_bedrock_token_generator import provide_token; print(provide_token(region='eu-west-1'))"
+    ]
+  }
+}
+```
+
+The server runs the command on the first Bedrock call, keeps the key in memory, and runs the
+command again when Bedrock rejects the key (`401` or `403`), once per call. The command wins over
+`apiKeyEnv`. It runs without a shell (so no `$VAR` or `~`), from your home directory, with the
+server's environment, and must finish in 30 seconds. Use the full path of the program if the
+server's `PATH` does not include it. The command needs AWS credentials that are still valid: after
+your AWS login expires, log in again and repeat the call; no server restart is needed. Use a profile
+or SSO login for this: AWS credentials exported as variables at launch cannot change either. If another
+tool keeps a fresh key in a file, use `["cat", "/path/to/key"]`. The command runs with your user's
+rights, so keep `config.json` writable only by you.
 
 Declare models with `provider: "bedrock"` and a Bedrock model ID. Models that do not support
 on-demand throughput need an inference profile ID instead (the model ID with a `us.`, `eu.`,
@@ -219,7 +245,7 @@ on-demand throughput need an inference profile ID instead (the model ID with a `
     "provider": "bedrock",
     "model": "global.amazon.ergo-1.0",
     "reasoningEffort": "medium",
-    "maxTokens": 16384,
+    "maxTokens": 32768,
     "askAll": true,
     "consensus": true
   }
@@ -235,24 +261,28 @@ record's own field still wins, and so does a value passed in the call. There is 
 "providers": {
   "bedrock": {
     "region": "eu-west-1",
-    "defaults": { "reasoningEffort": "high", "maxTokens": 16384 }
+    "defaults": { "reasoningEffort": "high", "maxTokens": 32768 }
   }
 }
 ```
 
 Amazon Ergo-1.0 runs only through cross-Region inference profiles: `global.amazon.ergo-1.0`
 from most commercial Regions, or `us.amazon.ergo-1.0` from the US Regions. The base ID
-`amazon.ergo-1.0` fails with `400`. Ergo always reasons and takes `reasoningEffort` `low`,
-`medium`, `high`, `xhigh` or `max`; `none` omits the field, so the model uses its own default.
-Ergo spends part of its output on reasoning, so give it `maxTokens` of at least 8192 (sent as
-`max_completion_tokens`); with too small a limit the answer comes back empty and the call fails
-naming `finish_reason: length`. At `reasoningEffort: high` and above, a large review prompt
-(a long diff or several files) can take Ergo 40,000 to 65,000 tokens of reasoning before it
-writes anything, so a 65536 limit can fail with no answer; the failed call still logs its token
-counts in the debug log. The model card lists a maximum output of 131,072 tokens. Raise
-`maxTokens` toward that, or lower `reasoningEffort` (or `consensusReasoningEffort` for
-consensus runs). Each request reserves its full `maxTokens` against your account's Bedrock
-quota, so do not set it far above what a review needs. The key's IAM identity
+`amazon.ergo-1.0` fails with `400`. Ergo always reasons, at a fixed level: it accepts
+`reasoningEffort` `low` to `max`, but AWS documents that the value does not change how much it
+reasons. `none` omits the field.
+
+Ergo's reasoning counts toward `maxTokens` (sent as `max_completion_tokens`), so `maxTokens` is the
+only setting that gives it more room. 8192 is the minimum for short questions. A review of a few
+files can take about 26,000 tokens, and a long diff 40,000 to 65,000 before Ergo writes anything,
+so start at 32768 and raise it for large reviews; the model card lists a maximum output of 131,072
+tokens. Each request reserves its full `maxTokens` against your account's Bedrock quota, so do not
+set it far above what a review needs. A `maxTokens` change on a model record applies to the next
+call; `providers.bedrock.defaults` needs a server restart.
+
+When the limit runs out before any answer, the call fails naming `finish_reason: length`. When it
+runs out in the middle of an answer, you get the partial text with `truncated: true` and a warning;
+see [Cut-off answers](TECHNICAL.md#cut-off-answers). The key's IAM identity
 needs `bedrock:InvokeModel` on the inference profile. See the
 [Ergo-1.0 model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html).
 

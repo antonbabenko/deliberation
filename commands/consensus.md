@@ -47,7 +47,7 @@ the next action:
 |--------|-----------|----------------|------|
 | `init` | `prompt` (the plan), `expert`, `cwd`, optional `files` (`[{path}]`, up to 20, relative to `cwd`; `cwd` is required with them) | `sessionId`, `status: await_blind`, `round`, `blindPrompt` | write blind, `record_blind` |
 | `record_blind` | `sessionId`, `blindVerdict` (your verdict text) | `status: await_peers` | `dispatch_peers` |
-| `dispatch_peers` | `sessionId` | `status: await_adjudication`, `opinions[]` (per-voice `{source, isError, message?, verdict, criticalIssues, sawFiles, fileNotes?}`), `fileBlind[]` (responding voices that cannot be shown to have the files: undelivered, or tainted by a workspace mutation), `reviewFiles[]` (echo of the paths this round reviewed), `workspaceMutated[]` (every voice, errored or not, whose read-only run changed the workspace), optional `droppedProviders[]`, optional `unavailableProviders[]` (`{name, reason}`: skipped before dispatch - no CLI / no credential); or a terminal `status: unresolved` + `stopReason` | adjudicate, `submit_adjudication` |
+| `dispatch_peers` | `sessionId` | `status: await_adjudication`, `opinions[]` (per-voice `{source, isError, message?, verdict, criticalIssues, truncated?, sawFiles, fileNotes?}`), `fileBlind[]` (responding voices that cannot be shown to have the files: undelivered, or tainted by a workspace mutation), `reviewFiles[]` (echo of the paths this round reviewed), `workspaceMutated[]` (every voice, errored or not, whose read-only run changed the workspace), optional `droppedProviders[]`, optional `unavailableProviders[]` (`{name, reason}`: skipped before dispatch - no CLI / no credential); or a terminal `status: unresolved` + `stopReason` | adjudicate, `submit_adjudication` |
 | `submit_adjudication` | `sessionId`, `verdict`, `decisions[]` | `converged: true` + `finalReport` + `confidence`, OR `status: await_revision` | done, OR revise |
 | `submit_revision` | `sessionId`, `revisedPlan`, `diffSummary` | `status: await_blind` (next round), OR `status: unresolved` + `finalReport` (hit the cap) | next round, OR done |
 
@@ -221,6 +221,11 @@ in-memory `LoopState` for that `sessionId` may be gone, so recover by re-running
      ```
      When `workspaceMutated[]` is non-empty, print it on its own line too
      (`Changed the workspace: gemini`). A round with any such voice cannot certify a gate.
+   - An opinion with `truncated: true` was cut off before its end, usually by the output limit.
+     Its objections count, but it may have had more: say so on its line. A cut-off review with no
+     objection arrives as ERRORED with `errorKind: "truncated"`; tell the user to raise `maxTokens`
+     on that model record. A running loop keeps the settings it started with, so the change applies
+     to the next `/consensus` run (no restart).
    - The reply may also carry `droppedProviders[]`: voices the circuit breaker removed
      after 2 consecutive failed rounds, so they are no longer dispatched (and no longer
      billed). Print them ONCE, on the round they first appear, and never list them among

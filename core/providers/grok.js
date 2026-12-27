@@ -61,7 +61,7 @@ function makeGrokProvider(opts = {}) {
         // Files the bridge could not attach ride as structured rows, not as reply text.
         const fileDelivery = Array.isArray(out.fileDelivery) ? out.fileDelivery : undefined;
         const fileNotes = fileDelivery ? fileDelivery.filter((/** @type {any} */ r) => !r.delivered) : [];
-        return { provider: "grok", model, text: out.text || "", isError: false, ms: Date.now() - started, reasoningEffort: reasoningEffort ?? null, usage: out.usage,
+        return { provider: "grok", model, text: out.text || "", isError: false, ms: Date.now() - started, reasoningEffort: reasoningEffort ?? null, usage: out.usage, ...(out.truncated ? { truncated: true } : {}),
           ...(fileDelivery ? { fileDelivery } : {}), ...(fileNotes.length ? { fileNotes } : {}) };
       } catch (e) {
         return toErrorResult("grok", model, started, /** @type {any} */ (e), bridge.classifyGrokError, { reasoningEffort: reasoningEffort ?? null });

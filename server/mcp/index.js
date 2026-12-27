@@ -504,7 +504,7 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
   // machine, the review parser, and an ephemeral per-server store that carries
   // LoopState across the stateless step tool calls (no sessions.persist needed).
   const loop = /** @type {any} */ (require("../../core/consensus-loop.js"));
-  const { parseReview, plainMessage } = require("../../core/provider.js");
+  const { parseReview, settleTruncated, TRUNCATED_NOTE, plainMessage } = require("../../core/provider.js");
   const { makeLoopStore } = require("../../core/loop-store.js");
   const loopStore = makeLoopStore();
 
@@ -799,7 +799,7 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
         model: r && r.model,
         text: r && r.isError === false && typeof r.text === "string" ? r.text : undefined,
       };
-      if(r)for(const k of ['cached','provenance','ms','reasoningEffort'])if(r[k]!==undefined)o[k]=r[k];
+      if(r)for(const k of ['cached','provenance','ms','reasoningEffort','truncated'])if(r[k]!==undefined)o[k]=r[k];
       if (r && r.verdict !== undefined) o.verdict = r.verdict;
       if (r && Array.isArray(r.criticalIssues)) o.criticalIssues = r.criticalIssues;
       return o;
@@ -918,16 +918,20 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
     return { id, persisted: !!id, errorCode };
   }
 
+  /** @param {any[]} results @returns {string[]} one line per voice whose answer was cut off */
+  const truncatedWarnings = (results) => results.filter((r) => r && !r.isError && r.truncated).map((r) => `${r.provider || r.source}: ${TRUNCATED_NOTE}`);
+
   /**
-   * One warning per voice that answered without some of its attachments, so the host sees
-   * it next to the results instead of only inside each result's `fileNotes`.
+   * One warning per voice that answered without some of its attachments or whose answer was cut
+   * off, so the host sees it next to the results instead of only inside each result.
    * @param {any[]} results
    * @returns {{warnings?: string[]}}
    */
-  function fileWarnings(results) {
+  function resultWarnings(results) {
     const { undeliveredSummary } = require("../../core/review-files.js");
     const warnings = results.filter((r) => r && !r.isError && Array.isArray(r.fileNotes) && r.fileNotes.length)
-      .map((r) => `${r.provider} answered without: ${undeliveredSummary(r.fileNotes)}`);
+      .map((r) => `${r.provider} answered without: ${undeliveredSummary(r.fileNotes)}`)
+      .concat(truncatedWarnings(results));
     return warnings.length ? { warnings } : {};
   }
 
@@ -948,7 +952,7 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
     const results = await askAll(selected, withPersona(req, expert), { logger: lg, tool: "ask-all", cache: opts.noCache ? undefined : resultCache, orientationFiles: orient(req), startedAt: opts.startedAt, trace: trace && { ...trace, role: "peer" } });
     endRun(trace, { status: fanoutStatus(results) });
     return {
-      payload: { results, omitted, unavailable, ...fileWarnings(results) },
+      payload: { results, omitted, unavailable, ...resultWarnings(results) },
       parts: { opinions: results, blindVerdict: null, verdict: null, arbiter: null, warnings: [] },
     };
   }
@@ -1151,6 +1155,8 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
         if (synthesis == null && p.verdict && p.verdict.isError) {
           warnings.push(`arbiter synthesis failed${p.verdict.errorKind ? `: ${p.verdict.errorKind}` : ""}`);
         }
+        warnings.push(...truncatedWarnings(Array.isArray(p.opinions) ? p.opinions : []));
+        if (synthesis != null && p.verdict.truncated) warnings.push(`arbiter synthesis: ${TRUNCATED_NOTE}`);
         const envelope = {
           opinions: p.opinions, verdict: null, synthesis, blindVerdict,
           arbiter: p.arbiter, warnings,
@@ -1478,7 +1484,7 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
         const lg = currentLogger();
         try { lg.logEvent({ event: "dispatch_start", at: Date.now(), tool: "consensus", round: cur.round, voices: selected.length }); } catch { /* never break */ }
         jemit("state", { state: "peers", round: cur.round, status: cur.status });
-        const peerResults = await askAll(selected, withPersona(peerReq, ex), { logger: lg, tool: "consensus", orientationFiles: orient(peerReq), startedAt: toolStartedAt, blindFiles, trace: { journal:cur.journaled?journal:NULL_JOURNAL, runId: sid, role: "peer", round: cur.round,provenance:cur.provenance } });
+        const peerResults = (await askAll(selected, withPersona(peerReq, ex), { logger: lg, tool: "consensus", orientationFiles: orient(peerReq), startedAt: toolStartedAt, blindFiles, trace: { journal:cur.journaled?journal:NULL_JOURNAL, runId: sid, role: "peer", round: cur.round,provenance:cur.provenance } })).map(settleTruncated);
         const seen = sawFilesOf(selected, peerResults, blindFiles);
         const results = peerResults.map((r) =>
           r.isError
@@ -1487,7 +1493,7 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
             // Retain the raw response `text` on the in-memory loop result so a terminal
             // persist can store it WHEN sessions.captureText is on (persistRun gates it;
             // the wire `opinions` mapping below omits text, so it never leaves the loop).
-            : { ...parseReview(typeof r.text === "string" ? r.text : ""), source: r.provider,provenance:r.provenance,cached:r.cached, isError: false, text: typeof r.text === "string" ? r.text : undefined, model: r.model, reasoningEffort: r.reasoningEffort ?? null, ms: r.ms,
+            : { ...parseReview(typeof r.text === "string" ? r.text : "", r.truncated), source: r.provider,provenance:r.provenance,cached:r.cached, isError: false, text: typeof r.text === "string" ? r.text : undefined, model: r.model, reasoningEffort: r.reasoningEffort ?? null, ms: r.ms, ...(r.truncated ? { truncated: true } : {}),
               ...(/** @type {any} */ (r).workspaceMutated ? { workspaceMutated: true } : {}) }
         );
         const next = loop.addOpinions(cur, results);
@@ -1510,7 +1516,7 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
           // returns every round. Such a voice carries a bounded excerpt of its text instead.
           // sawFiles is a flag for the arbiter only; quorum and convergence ignore it.
           opinions: results.map((/** @type {any} */ r, i) => ({ source: r.source, isError: r.isError, errorKind: r.errorKind, ...(r.isError && r.message ? { message: r.message } : {}), verdict: r.verdict, criticalIssues: r.criticalIssues, ...(dissentExcerpt(r) ? { excerpt: dissentExcerpt(r) } : {}), model: r.model, reasoningEffort: r.reasoningEffort, ms: r.ms,
-            sawFiles: seen[i].sawFiles, ...(seen[i].fileNotes.length ? { fileNotes: seen[i].fileNotes } : {}),
+            ...(r.truncated ? { truncated: true } : {}), sawFiles: seen[i].sawFiles, ...(seen[i].fileNotes.length ? { fileNotes: seen[i].fileNotes } : {}),
             ...(/** @type {any} */ (r).workspaceMutated ? { workspaceMutated: true, warning: "this voice changed the workspace during a read-only run; treat its review as tainted (check git status)" } : {}) })),
           // Non-errored voices that did not see the files under review (all blind voices when there are none).
           fileBlind: results.filter((r, i) => !r.isError && !seen[i].sawFiles).map((r) => r.source),
@@ -1814,7 +1820,7 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
       try {
         const result = await askOne(p, withPersona(req, expert), { logger: currentLogger(), tool: "ask-one", cache: resultCache, orientationFiles: orient(req), startedAt: toolStartedAt, trace });
         if (own) endRun(trace, { status: result.isError ? "error" : "done" });
-        return jsonResult({ result });
+        return jsonResult({ result, ...resultWarnings([result]) });
       } finally {disposeSignals();if(fanoutId)groups.settle(fanoutId,want);}
     }
     if (name === "analyze") {
@@ -1940,7 +1946,7 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
       const { trace, own } = singleTrace(name, args, expert, p.name);
       const result = await askOne(p, withPersona(req, expert), { logger: currentLogger(), tool: "ask-one", cache: resultCache, orientationFiles: orient(req), startedAt: toolStartedAt, trace });
       if (own) endRun(trace, { status: result.isError ? "error" : "done" });
-      return { content: [{ type: "text", text: JSON.stringify({ result }) }] };
+      return jsonResult({ result, ...resultWarnings([result]) });
     }
     if (EXPERTS.includes(name)) {
       const { providers: selected, unavailable } = registry.selectForAskAll({ config: dispatchConfig(), expert: name, unhealthy: await unhealthyMap(providers) });
@@ -1949,7 +1955,7 @@ function buildServer({ providers, getConfig, getConfigError, sessionsDir, config
       endRun(trace, { status: fanoutStatus(results) });
       // An empty `results` with no reason is indistinguishable from "nobody had anything to
       // say"; the skipped peers and why ride along.
-      return { content: [{ type: "text", text: JSON.stringify({ results, unavailable }) }] };
+      return { content: [{ type: "text", text: JSON.stringify({ results, unavailable, ...resultWarnings(results) }) }] };
     }
     throw new Error(`unknown tool: ${name}`);
   }
@@ -2199,6 +2205,7 @@ function makeRuntime({ getServer = () => null } = {}) {
       name: "bedrock",
       apiBase: bedrockApiBase(initialProviders.bedrock, process.env),
       apiKeyEnv: (initialProviders.bedrock && initialProviders.bedrock.apiKeyEnv) || "AWS_BEARER_TOKEN_BEDROCK",
+      keyCommand: initialProviders.bedrock && initialProviders.bedrock.apiKeyCommand ? require("../../core/key-command.js").makeKeyCommand(initialProviders.bedrock.apiKeyCommand) : undefined,
       reasoningParam: "reasoning_effort",
       resolveModel: (req) => req.model || "",
       bridge: bedrockBridge(require("../openrouter/index.js")),

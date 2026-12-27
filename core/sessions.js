@@ -268,7 +268,7 @@ function sanitizeRecord(record) {
       const so = {
         provider: o.provider,
         model: o.model,
-        ...Object.fromEntries(["cached","ms","reasoningEffort","provenance"].filter(k=>/** @type {any} */(o)[k]!==undefined).map(k=>[k,/** @type {any} */(o)[k]])),
+        ...Object.fromEntries(["cached","ms","reasoningEffort","provenance","truncated"].filter(k=>/** @type {any} */(o)[k]!==undefined).map(k=>[k,/** @type {any} */(o)[k]])),
         // opinion text is the raw provider RESPONSE body - only present when the
         // server included it under sessions.captureText. Secret-scrub is MANDATORY
         // (primary control); stripPII is best-effort defense-in-depth on top.

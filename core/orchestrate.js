@@ -4,7 +4,7 @@
 /** @typedef {import("./types.js").DelegationResult} DelegationResult */
 /** @typedef {import("./types.js").DelegationSuccess} DelegationSuccess */
 
-const { parseReview } = require("./provider.js");
+const { parseReview, settleTruncated } = require("./provider.js");
 const loop = require("./consensus-loop.js");
 const { NULL_LOGGER } = require("./debug-log.js");
 const { safeCallProvenance } = require("./config-history.js");
@@ -556,14 +556,15 @@ function capPeerOpinion(text, suffix = "") {
 }
 
 /**
- * One line naming the attachments a voice's bridge could not deliver, or "" when none.
- * Shown to the arbiter beside the opinion, never as a critical issue.
- * @param {unknown} notes
+ * What limited a voice's opinion: attachments its bridge could not deliver, an answer cut off
+ * before its end. "" when nothing did. Shown to the arbiter beside the opinion, never as a
+ * critical issue.
+ * @param {any} r
  * @returns {string}
  */
-function undeliveredLine(notes) {
-  const list = require("./review-files.js").undeliveredSummary(notes);
-  return list ? `\n(Files not delivered to this voice: ${list})` : "";
+function voiceNotes(r) {
+  const list = require("./review-files.js").undeliveredSummary(r.fileNotes);
+  return (list ? `\n(Files not delivered to this voice: ${list})` : "") + (r.truncated ? "\n(This opinion was cut off before its end)" : "");
 }
 
 /**
@@ -577,7 +578,7 @@ function buildArbiterPrompt(question, opinions) {
   // judges substance, not source reputation. The opinions array returned to the
   // caller keeps provider names; only this prompt is anonymized. Each opinion is
   // capped (MAX_PEER_OPINION_CHARS) so the combined prompt stays bounded.
-  const blocks = opinions.map((o, i) => `### Opinion ${i + 1}\n${capPeerOpinion(o.text, undeliveredLine(o.fileNotes))}`).join("\n\n");
+  const blocks = opinions.map((o, i) => `### Opinion ${i + 1}\n${capPeerOpinion(o.text, voiceNotes(o))}`).join("\n\n");
   return [
     "You are the arbiter. Below are independent expert opinions on the same question.",
     "Cross-review them: note where they agree, where they disagree, and which view is best supported.",
@@ -669,7 +670,7 @@ function buildAdjudicationPrompt(state, results) {
     const issues = (r.criticalIssues || []).map((/** @type {any} */ i) => `  - [${i.category}] ${i.description}`).join("\n");
     // Cap each peer block (same bound as buildArbiterPrompt): a peer with many
     // long issue descriptions must not blow the arbiter's per-round context.
-    return capPeerOpinion(`Peer ${r.source}: ${r.verdict || "UNKNOWN"}${issues ? "\n" + issues : ""}`, undeliveredLine(/** @type {any} */ (r).fileNotes));
+    return capPeerOpinion(`Peer ${r.source}: ${r.verdict || "UNKNOWN"}${issues ? "\n" + issues : ""}`, voiceNotes(r));
   }).join("\n");
   return [
     "ADJUDICATE the peer reviews below and give ONE overall verdict.",
@@ -696,6 +697,11 @@ function buildRevisionPrompt(state, results) {
     `## Current plan\n${state.currentPlan}`,
     `## Must-fix issues\n${feedback || "(reviewers gave no specific issues; tighten the weakest part)"}`,
   ].join("\n\n");
+}
+
+/** A revised plan, or null: half a plan must never replace the plan. */
+function revisionText(/** @type {any} */ res) {
+  return res && res.truncated ? null : okText(res);
 }
 
 /** Resolve a provider reply to non-empty text, or null. */
@@ -787,12 +793,12 @@ async function runToConvergence(providers, req, opts = {}) {
       ]);
       state = loop.recordBlindVerdict(state, okText(blindRes) || (blindVote ? "(blind pass unavailable)" : "(blind pass disabled)"));
 
-      lastResults = peerResults.map((r) =>
+      lastResults = peerResults.map(settleTruncated).map((r) =>
         r.isError
           ? { source: r.provider, model:r.model, reasoningEffort:r.reasoningEffort, provenance:r.provenance, cached:r.cached, ms:r.ms, isError: true, errorKind: r.errorKind, verdict: null, criticalIssues: [] }
           // parseReview spread FIRST so the explicit structural fields always win.
-          : { ...parseReview(typeof r.text === "string" ? r.text : ""), source: r.provider, model:r.model, reasoningEffort:r.reasoningEffort, provenance:r.provenance, cached:r.cached, isError: false, ms: r.ms,
-            ...(r.fileNotes && r.fileNotes.length ? { fileNotes: r.fileNotes } : {}) }
+          : { ...parseReview(typeof r.text === "string" ? r.text : "", r.truncated), source: r.provider, model:r.model, reasoningEffort:r.reasoningEffort, provenance:r.provenance, cached:r.cached, isError: false, ms: r.ms,
+            ...(r.truncated ? { truncated: true } : {}), ...(r.fileNotes && r.fileNotes.length ? { fileNotes: r.fileNotes } : {}) }
       );
       state = loop.addOpinions(state, lastResults);
       // Per-peer verdicts, attached to the "adjudicate" entry below (categories only -
@@ -834,7 +840,7 @@ async function runToConvergence(providers, req, opts = {}) {
       const verdictFrom = (res) => {
         const t = okText(res);
         if (!t) return "REQUEST_CHANGES"; // null/empty -> hold (the serial default)
-        try { return parseReview(t).verdict || "REQUEST_CHANGES"; } catch { return "REQUEST_CHANGES"; }
+        try { return parseReview(t, /** @type {any} */ (res).truncated).verdict || "REQUEST_CHANGES"; } catch { return "REQUEST_CHANGES"; }
       };
 
       /** @type {"APPROVE"|"REQUEST_CHANGES"|"REJECT"} */
@@ -850,7 +856,7 @@ async function runToConvergence(providers, req, opts = {}) {
           askIsolated(buildRevisionPrompt(state, lastResults)),
         ]);
         hostVerdict = verdictFrom(adjudicateRes);
-        revised = okText(reviseRes);
+        revised = revisionText(reviseRes);
       } else {
         traceState(trace, { state: "adjudicate", round: roundNo, status: state.status, verdicts });
         const adjudicateRes = await askIsolated(buildAdjudicationPrompt(state, lastResults));
@@ -881,7 +887,7 @@ async function runToConvergence(providers, req, opts = {}) {
         // The peerDissent branch above already emitted "revise" on entry; this is the
         // other path into a revision leg, so it gets its own entry here.
         traceState(trace, { state: "revise", round: roundNo, status: state.status });
-        revised = okText(await askIsolated(buildRevisionPrompt(state, lastResults)));
+        revised = revisionText(await askIsolated(buildRevisionPrompt(state, lastResults)));
       }
       // A failed revision leg must not advance: the next round would send the SAME plan to
       // every peer and buy the same dissent again. Stop with a named reason instead.

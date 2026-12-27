@@ -57,7 +57,9 @@ Under the table, for each failed row, one line: `<name>: <message>` and a fix fr
 when one applies:
 
 - `auth`: the key or login is wrong, expired or has no access to that model (for Bedrock, enable
-  model access in the account and region, or check the inference profile ID).
+  model access in the account and region, or check the inference profile ID). A message that starts
+  with `apiKeyCommand` means `providers.bedrock.apiKeyCommand` failed: fix the command or log in to
+  AWS again.
 - `timeout`: `deadlineMs` is the deadline the call ran under and `deadlineSource` what set it.
   `host`: the host's tool-call cap (`MCP_TOOL_TIMEOUT`), so a longer model timeout cannot help;
   raise the host cap (for Claude Code, update the plugin; its manifest sets 1800000). `own`:
@@ -72,7 +74,8 @@ when one applies:
   model was still queued and was never sent; with `called: true` its call was running, was
   aborted, and may still be billed.
 - `parse` naming `finish_reason: length`: raise the record's `maxTokens` (or
-  `providers.bedrock.defaults.maxTokens`) or lower its reasoning effort.
+  `providers.bedrock.defaults.maxTokens`) or lower its reasoning effort (Amazon Ergo-1.0 ignores
+  the effort). An `ok` row with `truncated: true` has the same fix.
 - `rate-limit`: the provider's quota; wait for its reset.
 
 Then one line per `unavailable` entry: `<name>: unavailable - <reason>`, then its `fix`.
