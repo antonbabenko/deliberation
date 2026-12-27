@@ -469,8 +469,8 @@ Three things differ in a web container, and the plugin now handles each:
   When a login can no longer refresh (a copied `auth.json`), the same thing happens: the
   first GPT call starts a fresh device login, shows its code, and retries once you approve.
 - **No `agy`.** Set `GEMINI_API_KEY` and advisory Gemini calls need no `agy` at all. Without a
-  key, the standalone Gemini bridge refuses to start (`CONNECTION_CLOSED` in the host's server
-  list); the unified server lists gemini under `panel.unavailable` and the panel runs without it.
+  key, the standalone Gemini bridge connects but lists no tools; the unified server lists gemini
+  under `panel.unavailable` and the panel runs without it.
 
 ### Timeouts
 
