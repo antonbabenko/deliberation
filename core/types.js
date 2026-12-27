@@ -89,6 +89,8 @@
  * @property {Usage}    [usage]  HTTP-provider token usage; absent for CLIs.
  * @property {any} [provenance]
  * @property {boolean}  [cached]  true when served from the in-session dedup cache.
+ * @property {boolean}  [truncated]  true when the provider cut the answer off before its end
+ *   (output limit or content filter). Such an answer is not cached and cannot approve in consensus.
  * @property {FileDelivery[]} [fileDelivery]  file-blind bridges: one row per attached unit
  * @property {FileDelivery[]} [fileNotes]  the undelivered rows of fileDelivery, when any
  * @property {boolean}  [workspaceMutated]  true when an advisory (read-only) run

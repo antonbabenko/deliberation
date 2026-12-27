@@ -147,7 +147,7 @@ async function runPing({ registry, providers, config, probeHealth, askOne, logge
       deadlineSource: (r.provenance && r.provenance.ceilingSource) || null,
       tokensIn: r.usage && typeof r.usage.promptTokens === "number" ? r.usage.promptTokens : null,
       tokensOut: r.usage && typeof r.usage.completionTokens === "number" ? r.usage.completionTokens : null,
-      ...(r.isError ? {} : { reply: cut(reply, MAX_REPLY_CHARS), pong: /^pong[.!]?$/i.test(reply) }),
+      ...(r.isError ? {} : { reply: cut(reply, MAX_REPLY_CHARS), pong: /^pong[.!]?$/i.test(reply), ...(r.truncated ? { truncated: true } : {}) }),
     };
   };
 

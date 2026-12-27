@@ -164,7 +164,9 @@ User question or topic: $ARGUMENTS
    and produce the structure below. A result with `isError: true` is NOT a command failure:
    render that delegate as
    `**<provider> bottom line:** UNAVAILABLE (<errorKind|"error">: <message truncated to 200 chars>)`
-   and continue with the surviving delegates. Exception: a codex `auth` result whose message
+   and continue with the surviving delegates. A result with `truncated: true` was cut off before its
+   end: add `(cut off)` after its provider name, do not read missing points as agreement, and tell
+   the user to raise `maxTokens` on that model record. Exception: a codex `auth` result whose message
    carries a login link and one-time code is printed in full, untruncated - it is how GPT asks
    the user to approve a `codex login --device-auth`; GPT answers on the next run after that.
    This is the fallback for a login that step 4c cannot see (a spent `auth.json`). Never

@@ -193,6 +193,7 @@ function validateConfig(raw, env = {}) {
   const providers = resolveProviders(providersRaw);
   const bedrock = resolveBedrock(providersRaw.bedrock);
   if (bedrock.region) providers.bedrock.region = bedrock.region;
+  if (bedrock.apiKeyCommand) providers.bedrock.apiKeyCommand = bedrock.apiKeyCommand;
   if (bedrock.defaults) {
     providers.bedrock.defaults = bedrock.defaults;
     // providers.bedrock.timeout beats defaults.timeout, which beats providers.defaults.timeout.
@@ -495,22 +496,28 @@ function resolveProviders(providersRaw) {
 // host, so anything else is dropped rather than spliced into the URL.
 const AWS_REGION_RE = /^[a-z]{2}(-[a-z]+)+-\d{1,2}$/;
 
-// Resolve providers.bedrock.region and providers.bedrock.defaults. Defaults apply to every
+// Resolve providers.bedrock.region, .apiKeyCommand and .defaults. Defaults apply to every
 // bedrock model record unless the record or the call sets the value. Same camelCase -> wire
 // mapping as resolveDefaults, but no preset (an OpenRouter feature) and no inheritance of
 // providers.defaults efforts: an effort one Bedrock model rejects should not arrive unasked.
 // A bad value is dropped with a warning.
 // @param {*} block  providers.bedrock
-// @returns {{region?: string, defaults?: object, warnings: string[]}}
+// @returns {{region?: string, apiKeyCommand?: string[], defaults?: object, warnings: string[]}}
 function resolveBedrock(block) {
   const warnings = [];
-  /** @type {{region?: string, defaults?: object, warnings: string[]}} */
+  /** @type {{region?: string, apiKeyCommand?: string[], defaults?: object, warnings: string[]}} */
   const out = { warnings };
   if (!isObject(block)) return out;
   if (block.region !== undefined) {
     const r = typeof block.region === "string" ? block.region.trim() : "";
     if (AWS_REGION_RE.test(r)) out.region = r;
     else warnings.push(`providers.bedrock.region must be an AWS region code such as eu-west-1 (got ${JSON.stringify(block.region)}); dropped`);
+  }
+  const cmd = block.apiKeyCommand;
+  if (cmd !== undefined) {
+    if (Array.isArray(cmd) && cmd.length && cmd.every((a) => typeof a === "string") && cmd[0].trim()) out.apiKeyCommand = [...cmd];
+    // The value is not printed: its arguments may hold a secret.
+    else warnings.push("providers.bedrock.apiKeyCommand must be a list of strings, the program first; dropped");
   }
   if (block.defaults === undefined) return out;
   if (!isObject(block.defaults)) {

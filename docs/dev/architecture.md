@@ -19,7 +19,8 @@ How the repo is put together. Read before changing `core/`, `server/`, or the co
   adapters (`codex.js` spawns the Codex CLI; `antigravity.js` / `grok.js` /
   `openai-compatible.js` wrap their bridge via an injectable `opts.bridge`; `gemini.js` is the
   one `gemini` provider, routing advisory calls to an API key leg built on `openai-compatible.js`
-  or to the `antigravity.js` leg - see design decision 23); `paths.js`
+  or to the `antigravity.js` leg - see design decision 23); `key-command.js` (runs
+  `providers.bedrock.apiKeyCommand` and holds the key in memory - see design decision 27); `paths.js`
   (config + cache path resolver, `DELIBERATION_CONFIG` override); `sse.js`
   (provider-agnostic SSE framing - CRLF/CR/LF tolerant, returns `{event, data}` - shared
   so a second streaming bridge needs no second parser).

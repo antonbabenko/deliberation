@@ -670,7 +670,7 @@ write it.
 `ask-all` / `ask-one` paths only (NOT the consensus loop). An identical re-ask (same
 provider + model + reasoning effort + temperature + developer instructions + prompt + file
 refs) returns the prior SUCCESS instantly with a `cached:true` marker. LRU-bounded (100) +
-10-minute TTL; errors are never cached; file-bearing requests skip it (file content can
+10-minute TTL; errors and cut-off answers (`truncated`) are never cached; file-bearing requests skip it (file content can
 change under a path); `session-revisit` bypasses it (a revisit is a deliberate re-run).
 
 ### `doctor` (health check)
@@ -689,7 +689,7 @@ command adds one shell step: it prints the session dir the shell resolves and pa
 | `provider:codex` / `gemini` / `grok` / `openrouter` | the same stat-only `health()` probes `panel` uses; codex adds `codex --version` and its credential source (`CODEX_ACCESS_TOKEN`, `auth.json`, `CODEX_API_KEY`) | `warn` unavailable or no codex login, `info` disabled in config (for codex, the message says that GPT model records on other providers, such as Bedrock, still run) |
 | `gemini-agy-terms` | Gemini enabled, its provider is the Antigravity CLI (`transport: "agy"`) and agy is on PATH | `warn` with the section 6 terms quote; prefer a Gemini API key |
 | `provider:ollama` / `lmstudio` | model records with that provider | `info`; endpoints are not probed |
-| `provider:bedrock` | model records with that provider, and `AWS_BEARER_TOKEN_BEDROCK` (or `apiKeyEnv`) | `ok` key set, `warn` key unset; the endpoint is not probed |
+| `provider:bedrock` | model records with that provider, and `AWS_BEARER_TOKEN_BEDROCK` (or `apiKeyEnv`, or `apiKeyCommand`) | `ok` key or key command set, `warn` key unset; the endpoint is not probed and the command is not run |
 | `sessions-dir` | the session store dir this server resolved | `warn` when missing |
 | `sessions-path` | `shellSessionsDir` argument, only when passed | `fail` on drift |
 | `sessions-verdicts` | `analyze` meta, only with `sessions.persist` on | `info` when records carry no per-opinion verdicts |
@@ -728,7 +728,7 @@ after a retry it is the retry's) and `deadlineSource` (what set it: `own`, `host
 `ceilingSource`),
 `tokensIn` / `tokensOut` (`null` for CLI providers, which report no usage), and `reply` (cut to
 80 characters) plus `pong` (the reply was "pong", ignoring case, with at most one trailing `.` or `!`) on
-success. `summary` counts answered,
+success, with `truncated: true` when the reply was cut off. `summary` counts answered,
 failed (sent and failed), not called and unavailable models. Every call is billed; a model with a high reasoning effort can
 spend hundreds of output tokens on the reply. `reply`, `message` and `reason` are provider text:
 the command shows them quoted and never acts on them. Once the tool call is cancelled, or the
@@ -1216,26 +1216,56 @@ are not globalized):
 | `enabled` | boolean | `true` | Whether Bedrock participates |
 | `apiBase` | string | `https://bedrock-runtime.<region>.amazonaws.com/openai/v1` | Region from `region`, then `AWS_REGION`, then `AWS_DEFAULT_REGION`, then `us-east-1`; a source that is not a region code is skipped. Wins over `region`. Read once at startup |
 | `region` | string | absent | AWS region code of the default endpoint, e.g. `eu-west-1`. Beats `AWS_REGION` and `AWS_DEFAULT_REGION`. A value that is not a region code is dropped with a warning, because it becomes part of the endpoint host. Read once at startup |
-| `apiKeyEnv` | string | `AWS_BEARER_TOKEN_BEDROCK` | Env var holding the Bedrock API key, sent as a Bearer token |
+| `apiKeyEnv` | string | `AWS_BEARER_TOKEN_BEDROCK` | Env var holding the Bedrock API key, sent as a Bearer token. Not used when `apiKeyCommand` is set |
+| `apiKeyCommand` | string[] | absent | Program and arguments that print the key. See below. Read once at startup |
 | `timeout` | number (ms) | from `defaults.timeout`, then `providers.defaults.timeout` | Per-call wall-time ceiling in ms |
 | `defaults` | object | absent | Per-call defaults for every bedrock record: `reasoningEffort`, `consensusReasoningEffort`, `temperature`, `maxTokens`, `timeout`. A record's own field or a caller's value wins. No `preset`, and `providers.defaults` efforts are not inherited. A bad value is dropped with a warning. Read at startup, like the rest of the block except `enabled` |
 
 Bedrock rejects OpenRouter's `reasoning: { effort }` object, so this provider sends the flat
 `reasoning_effort` field, as the Gemini API path does. Other values pass through unchanged, so
-a model's own range applies (Amazon Ergo-1.0 takes `low` to `max`); `none` omits the field, as
+a model's own range applies (Amazon Ergo-1.0 accepts `low` to `max` but reasons at a fixed level); `none` omits the field, as
 on the Grok provider, because Ergo answers `400` to it. A record's `maxTokens` goes out as
 `max_completion_tokens`, and each Bedrock request reserves that whole limit against the
 account quota. Errors are labelled `Bedrock API error <status>`. A record whose `apiKeyEnv` is
 unset is reported in `panel.unavailable` and never dispatched, and it does not take a
 `routing.maxFanout` slot.
 
+`apiKeyCommand` (`core/key-command.js`) is for keys that expire while the server runs. The first
+Bedrock call runs it; parallel calls share one run, and the key is kept in memory only. On a `401`
+or `403` the call runs it once more and repeats the request once, but only if the new key differs.
+The time it takes counts toward the call's timeout. It runs through `execFile`, so without a shell,
+with a 30-second limit and the server's environment. The working directory is the home directory,
+not the server's: that is often the repository under review, where `python -c` would import a
+module the repository planted. A failed command, empty output or output with whitespace inside it
+fails the call with `errorKind: "auth"`; the message holds the last stderr line and never stdout,
+which may be a key. Health checks and `doctor` do not run it. The dashboard shows the program and
+hides its arguments. Threat model: whoever can edit `config.json` can run code as you.
+
 An empty completion is an error for every OpenAI-compatible provider (OpenRouter, Ollama,
 LM Studio, Bedrock, the Gemini API): a reply whose text is empty or only whitespace fails with
 `errorKind: "parse"` and names `finish_reason`, and on `finish_reason: "length"` the message
-says to raise `maxTokens` (up to the model's maximum) or lower `reasoningEffort`: a reasoning
+says to raise `maxTokens` (up to the model's maximum) or lower `reasoningEffort` if the model honors it: a reasoning
 model can spend the whole limit on reasoning. The failed result keeps the `usage` the upstream
 reported, and the debug log records it, so a limit spent to the last token shows up there;
 `analyze` still averages tokens over successful calls only.
+
+#### Cut-off answers
+
+An answer that stops before its end is returned with `truncated: true` and `isError: false`: the
+partial text can still be useful. The sources are `finish_reason` `length` or `content_filter` on
+the OpenAI-compatible providers and response status `incomplete` on Grok. Codex and `agy` report no
+such signal, so their answers are never flagged.
+
+- `ask-all`, `ask-one`, `ask-*`, the expert tools and one-shot `consensus` add a line to
+  `warnings[]`. The standalone OpenRouter and Grok tools add one trailing line to their text.
+- The dedup cache does not store the answer, so asking again makes a new call.
+- In the consensus loops, a cut-off review can object but not approve. With a critical issue or a
+  `REQUEST_CHANGES` / `REJECT` verdict it counts, and its opinion carries `truncated: true` (an
+  `APPROVE` that lists critical issues counts as `REQUEST_CHANGES`). Any other cut-off review is a
+  failed voice with `errorKind: "truncated"`: it is outside the quorum, and two such rounds in a row
+  drop it like any failing voice.
+- In the server-side loop, a cut-off arbiter verdict cannot approve, and a cut-off revision stops
+  the loop with `arbiter-revision-failed`: half a plan never replaces the plan.
 
 **`models` record fields** (the map key is the record id, matching `^[a-z0-9-]+$` and not
 the reserved `openrouter-default`):

@@ -883,7 +883,10 @@ async function runGrok({ turns, model, timeoutMs, apiKey, apiBase, fetchImpl, re
   }
   // `output` is captured so grok-reply can replay the server's own items verbatim.
   // `usage` is normalized for the debug log only (token counts); never displayed.
-  return { text, output: Array.isArray(data.output) ? data.output : null, usage: normalizeUsage(data.usage) };
+  // `incomplete` = cut off (output limit, content filter). Read from the terminal event itself:
+  // `data` may have been rebuilt from the deltas above.
+  const truncated = ((streamed && streamed.final) || data).status === "incomplete";
+  return { text, output: Array.isArray(data.output) ? data.output : null, usage: normalizeUsage(data.usage), ...(truncated ? { truncated } : {}) };
 }
 
 // Normalize an xAI/OpenAI-style usage object to {promptTokens,completionTokens,totalTokens}.
@@ -961,7 +964,7 @@ async function runWithFiles(args) {
 
   try {
     const out = await attempt(buildTurns(refs));
-    return { text: out.text, output: out.output, refs, ownedIds, usage: out.usage, fileDelivery };
+    return { text: out.text, output: out.output, refs, ownedIds, usage: out.usage, fileDelivery, ...(out.truncated ? { truncated: true } : {}) };
   } catch (e) {
     if (!isStaleFileError(e)) throw e;
     const matches = (e.message || "").match(STALE_FILE_ID_EXTRACT) || [];
@@ -999,7 +1002,7 @@ async function runWithFiles(args) {
     }
 
     const out = await attempt(buildTurns(refs));
-    return { text: out.text, output: out.output, refs, ownedIds, usage: out.usage, fileDelivery };
+    return { text: out.text, output: out.output, refs, ownedIds, usage: out.usage, fileDelivery, ...(out.truncated ? { truncated: true } : {}) };
   }
 }
 
@@ -1307,7 +1310,9 @@ const handlers = {
         const fileNotes = (out.fileDelivery || []).filter((r) => !r.delivered);
         // A client that forwards only `content` still sees the skips, as one bounded trailing line.
         const tail = fileNotes.length ? `\n\n[attachments not delivered: ${require("../../core/review-files.js").undeliveredSummary(fileNotes)}]` : "";
-        const result = { content: [{ type: "text", text: out.text + tail }], threadId };
+        const cut = out.truncated ? `\n\n[${require("../../core/provider.js").TRUNCATED_NOTE}]` : "";
+        const result = { content: [{ type: "text", text: out.text + cut + tail }], threadId };
+        if (out.truncated) result.truncated = true;
         if (out.ownedIds.length) result.uploadedFileIds = out.ownedIds;
         if (fileNotes.length) result.fileNotes = fileNotes;
         sendResponse(id, result);

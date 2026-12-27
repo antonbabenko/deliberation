@@ -646,7 +646,21 @@
         "apiKeyEnv": {
           "type": "string",
           "default": "AWS_BEARER_TOKEN_BEDROCK",
-          "description": "Env var holding the Bedrock API key (long-term, or a short-term key from aws-bedrock-token-generator)."
+          "description": "Env var holding the Bedrock API key (long-term, or a short-term key from aws-bedrock-token-generator). Not used when apiKeyCommand is set."
+        },
+        "apiKeyCommand": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          },
+          "examples": [
+            [
+              "cat",
+              "/path/to/bedrock-key"
+            ]
+          ],
+          "description": "Program and arguments that print a Bedrock API key, and nothing else, on stdout. Wins over apiKeyEnv. Run on the first Bedrock call and again, once per call, when Bedrock rejects the key with 401 or 403, so a short-term key can expire without a server restart. The key is kept in memory only. Read once at server start, so a change needs a restart. Threat model: the server runs this program with your user's rights and environment, without a shell and from your home directory, so anyone who can edit this config file can run code as you. Its output is sent to the Bedrock endpoint as the Bearer key; a failure shows its last stderr line, never its stdout."
         },
         "region": {
           "type": "string",
@@ -697,7 +711,7 @@
               "type": "integer",
               "minimum": 1,
               "examples": [
-                16384
+                32768
               ],
               "description": "Sent as max_completion_tokens. Each Bedrock request reserves this whole limit against the account quota."
             },
@@ -809,9 +823,9 @@
           "type": "integer",
           "minimum": 1,
           "examples": [
-            16384
+            32768
           ],
-          "description": "Output limit for this record: sent as max_tokens (OpenRouter, Ollama, LM Studio) or max_completion_tokens (Bedrock). Absent: the endpoint's default. Reasoning models spend part of it on reasoning; Amazon Ergo-1.0 needs at least 8192. Cost note: each Bedrock request reserves its full limit against the account quota."
+          "description": "Output limit for this record: sent as max_tokens (OpenRouter, Ollama, LM Studio) or max_completion_tokens (Bedrock). Absent: the endpoint's default. Reasoning models spend part of it on reasoning; Amazon Ergo-1.0 needs at least 8192, and about 32768 for reviews. An answer cut off at the limit is returned with truncated: true. Cost note: each Bedrock request reserves its full limit against the account quota."
         },
         "timeout": {
           "type": "integer",

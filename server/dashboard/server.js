@@ -124,7 +124,7 @@ function stripUserinfo(s) {
 }
 
 /**
- * The effective config with every `apiKeyEnv` replaced by `{env, set}` and URL
+ * The effective config with every `apiKeyEnv` replaced by `{env, set}`, `apiKeyCommand` cut to its program, and URL
  * credentials stripped; never a key value.
  * @param {any} cfg
  * @param {NodeJS.ProcessEnv} env
@@ -137,7 +137,9 @@ function publicConfig(cfg, env) {
     if (!v || typeof v !== "object") return v;
     /** @type {Record<string, any>} */ const out = {};
     for (const [k, x] of Object.entries(v)) {
-      out[k] = k === "apiKeyEnv" && typeof x === "string" ? { env: x, set: !!env[x] } : walk(x);
+      // Arguments of a key command can hold a secret: show the program only.
+      if (k === "apiKeyCommand" && Array.isArray(x)) out[k] = [x[0], ...(x.length > 1 ? [`(${x.length - 1} argument${x.length > 2 ? "s" : ""} hidden)`] : [])];
+      else out[k] = k === "apiKeyEnv" && typeof x === "string" ? { env: x, set: !!env[x] } : walk(x);
     }
     return out;
   };
@@ -145,7 +147,7 @@ function publicConfig(cfg, env) {
   if (out.providers && typeof out.providers === "object") {
     for (const [name, envName] of Object.entries(FIXED_KEY_ENVS)) {
       const p = out.providers[name];
-      if (p && typeof p === "object" && !p.apiKeyEnv) p.apiKeyEnv = { env: envName, set: !!env[envName] };
+      if (p && typeof p === "object" && !p.apiKeyEnv && !p.apiKeyCommand) p.apiKeyEnv = { env: envName, set: !!env[envName] };
     }
   }
   return out;

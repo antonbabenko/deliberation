@@ -5,6 +5,7 @@ const { scopeFiles } = require("../file-roots.js");
 /** @typedef {import("../types.js").DelegationRequest} DelegationRequest */
 const crypto = require("node:crypto");
 const { toErrorResult, PROVIDER_LABELS } = require("../provider.js");
+const { spendHostBudget } = require("../host-budget.js");
 
 // Cap the in-memory session map so a long-running server cannot leak unbounded
 // conversation history. Oldest (insertion-order) entry is evicted past the cap.
@@ -15,6 +16,8 @@ const MAX_SESSIONS = 100;
  * @param {string} [opts.name]
  * @param {string} opts.apiBase
  * @param {string} opts.apiKeyEnv
+ * @param {import("../key-command.js").KeyCommand} [opts.keyCommand]  supplies the key instead of
+ *   apiKeyEnv; a key the endpoint rejects (401/403) is fetched again once per call.
  * @param {(req:DelegationRequest)=>string} opts.resolveModel
  * @param {(req:DelegationRequest)=>(string|undefined)} [opts.resolvePreset]
  * @param {string} [opts.preset]
@@ -29,7 +32,7 @@ const MAX_SESSIONS = 100;
  * @returns {Provider}
  */
 function makeOpenAICompatibleProvider(opts) {
-  const { name = "openrouter", apiBase, apiKeyEnv, resolveModel, resolvePreset, preset: defaultPreset, reasoningParam, keyOptional } = opts;
+  const { name = "openrouter", apiBase, apiKeyEnv, resolveModel, resolvePreset, preset: defaultPreset, reasoningParam, keyOptional, keyCommand } = opts;
   // Undefined (not 0) when unset, so the bridge applies its own default.
   const defaultTimeoutMs = typeof opts.timeoutMs === "number" && opts.timeoutMs > 0 ? opts.timeoutMs : undefined;
   // Core is transport-agnostic: the caller injects the bridge. Cast to any - the
@@ -45,7 +48,8 @@ function makeOpenAICompatibleProvider(opts) {
     /** Test-only: current number of cached sessions. */
     get __sessionCount() { return sessions.size; },
     async health() {
-      if (!apiKeyEnv || keyOptional) return { ok: true };
+      // Not run here: health is a cheap probe, and a failing command reports itself on the call.
+      if (!apiKeyEnv || keyOptional || keyCommand) return { ok: true };
       return process.env[apiKeyEnv] ? { ok: true } : { ok: false, reason: `${apiKeyEnv} unset` };
     },
     async ask(/** @type {import("../types.js").DelegationRequest} */ req) {
@@ -71,12 +75,22 @@ function makeOpenAICompatibleProvider(opts) {
         ? [...prior, { role: "user", text: req.prompt, inlineBlocks: blocks }]
         : bridge.buildInitialTurns(req.developerInstructions, req.prompt, blocks);
       try {
-        const { text, usage } = await bridge.callOpenRouter({
-          apiBase, apiKey: (req && req.apiKey) || (apiKeyEnv ? process.env[apiKeyEnv] : undefined), model, preset,
+        const timeoutMs = typeof req.timeoutMs === "number" && req.timeoutMs > 0 ? req.timeoutMs : defaultTimeoutMs;
+        const call = (/** @type {string|undefined} */ apiKey) => bridge.callOpenRouter({
+          apiBase, apiKey, model, preset,
           messages: bridge.buildMessages(turns),
           reasoningEffort: req.reasoningEffort, reasoningParam, temperature: req.temperature, maxTokens: req.maxTokens, label: PROVIDER_LABELS[name] || name,
-          timeoutMs: typeof req.timeoutMs === "number" && req.timeoutMs > 0 ? req.timeoutMs : defaultTimeoutMs,
-          hostBudgetRemainingMs: req.hostBudgetRemainingMs,signal:req.signal,
+          // Fetching a key and a rejected first try spend the same limits as the answer.
+          timeoutMs: timeoutMs === undefined ? undefined : Math.max(1, timeoutMs - (Date.now() - started)),
+          hostBudgetRemainingMs: spendHostBudget(req.hostBudgetRemainingMs, Date.now() - started),signal:req.signal,
+        });
+        const viaCommand = keyCommand && !req.apiKey ? keyCommand : undefined;
+        const apiKey = viaCommand ? await viaCommand.get() : req.apiKey || (apiKeyEnv ? process.env[apiKeyEnv] : undefined);
+        const { text, usage, truncated } = await call(apiKey).catch(async (/** @type {any} */ e) => {
+          if (!viaCommand || !(e && (e.status === 401 || e.status === 403))) throw e;
+          const fresh = await viaCommand.get(apiKey);
+          if (fresh === apiKey) throw e;
+          return call(fresh);
         });
         // retain:false (consensus-step peers) keeps no conversation: review text stays out of the store.
         const threadId = req.retain === false ? undefined : req.threadId || crypto.randomUUID();
@@ -91,7 +105,7 @@ function makeOpenAICompatibleProvider(opts) {
         // path: registry.js `pinAlias` merges the per-alias `reasoning_effort` into the
         // request before this runs. (The global `openrouter.defaults` block applies only
         // on the standalone /ask-openrouter bridge, not here.) So echoing it is correct.
-        return { provider: name, model: effectiveModel, text, threadId, isError: false, ms: Date.now() - started, reasoningEffort: req.reasoningEffort ?? null, usage,
+        return { provider: name, model: effectiveModel, text, threadId, isError: false, ms: Date.now() - started, reasoningEffort: req.reasoningEffort ?? null, usage, ...(truncated ? { truncated: true } : {}),
           ...(fileDelivery ? { fileDelivery } : {}), ...(fileNotes.length ? { fileNotes } : {}) };
       } catch (e) {
         return toErrorResult(name, effectiveModel, started, /** @type {any} */ (e), bridge.classifyError, { reasoningEffort: req.reasoningEffort ?? null });
