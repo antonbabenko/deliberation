@@ -130,6 +130,9 @@ test("D-BR: the bedrock finding appears with model records and names the configu
   assert.deepEqual(await bedrock({ version: 1 }, { ok: true }), [], "no records, no finding");
   const ok = await bedrock({ version: 1, models: records }, { ok: true });
   assert.equal(ok[0].status, "ok");
+  const cmd = await bedrock({ version: 1, providers: { bedrock: { apiKeyCommand: ["vault", "SECRET"] } }, models: records }, { ok: true });
+  assert.match(cmd[0].message, /apiKeyCommand \(not run by doctor\)/);
+  assert.doesNotMatch(cmd[0].message, /SECRET/);
   const custom = await bedrock({ version: 1, providers: { bedrock: { apiKeyEnv: "MY_BEDROCK_KEY" } }, models: records }, { ok: false, reason: "MY_BEDROCK_KEY unset" });
   assert.equal(custom[0].status, "warn");
   assert.match(custom[0].fix, /^set MY_BEDROCK_KEY /);

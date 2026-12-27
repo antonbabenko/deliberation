@@ -827,3 +827,18 @@ test("GB-host-1: under MCP_TOOL_TIMEOUT the ceiling is clamped and the timeout e
     if (saved === undefined) delete process.env.MCP_TOOL_TIMEOUT; else process.env.MCP_TOOL_TIMEOUT = saved;
   }
 });
+
+test("G-cut: an incomplete response is flagged and says so in one trailing line", async () => {
+  const { server, base } = await startMock((req, res) => reply(res, 200, { status: "incomplete", output: [{ content: [{ type: "output_text", text: "partial" }] }] }));
+  const child = startGrokBridge({ XAI_API_KEY: "test", XAI_API_BASE: base });
+  const rpc = rpcClient(child);
+  try {
+    await rpc.request({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    const r = await rpc.request({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "grok", arguments: { prompt: "review" } } });
+    assert.match(r.result.content[0].text, /^partial\n\n\[answer cut off .*\]$/);
+    assert.equal(r.result.truncated, true);
+  } finally {
+    child.stdin.end();
+    server.close();
+  }
+});

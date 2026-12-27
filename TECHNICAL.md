@@ -1237,8 +1237,8 @@ The time it takes counts toward the call's timeout. It runs through `execFile`, 
 with a 30-second limit and the server's environment. The working directory is the home directory,
 not the server's: that is often the repository under review, where `python -c` would import a
 module the repository planted. A failed command, empty output or output with whitespace inside it
-fails the call with `errorKind: "auth"`; the message holds the last stderr line and never stdout,
-which may be a key. Health checks and `doctor` do not run it. The dashboard shows the program and
+fails the call with `errorKind: "auth"`; the message holds the exit code only, never the
+program's output or arguments, which may hold a secret. Health checks and `doctor` do not run it. The dashboard shows the program and
 hides its arguments. Threat model: whoever can edit `config.json` can run code as you.
 
 An empty completion is an error for every OpenAI-compatible provider (OpenRouter, Ollama,

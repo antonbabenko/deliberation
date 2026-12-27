@@ -80,9 +80,9 @@ test("KC5: the real runner trims output, uses no shell, and does not run in the 
   assert.equal(fs.realpathSync(Buffer.from(cwd, "hex").toString()), fs.realpathSync(os.homedir()));
 });
 
-test("KC6: a failing command is an auth error that shows stderr but never stdout", async () => {
+test("KC6: a failing command is an auth error that shows none of its output or arguments", async () => {
   const failing = /** @type {[string[], RegExp][]} */ ([
-    [node("console.log('SECRET');console.error('trace');console.error('login expired');process.exit(3)"), /apiKeyCommand failed.*login expired/],
+    [node("console.log('SECRET');console.error('SECRET');process.exit(3)"), /apiKeyCommand failed \(exit code 3\)/],
     [node(""), /printed no key/],
     [node("console.log('SECRET one');console.log('two')"), /more than one word/],
     [[path.join(os.tmpdir(), "no-such-program-xyz")], /ENOENT/],
@@ -121,4 +121,19 @@ test("KC9: the dashboard config view shows the program, not its arguments", () =
   const out = publicConfig({ providers: { bedrock: { apiKeyCommand: ["vault", "--token=SECRET"] } } }, {});
   assert.deepEqual(out.providers.bedrock.apiKeyCommand, ["vault", "(1 argument hidden)"]);
   assert.equal(out.providers.bedrock.apiKeyEnv, undefined, "the variable is not used, so it is not reported as missing");
+});
+
+test("KC10: no request goes out once the key took the whole timeout or the call was cancelled", async () => {
+  let sent = 0;
+  const slow = makeOpenAICompatibleProvider({
+    name: "bedrock", apiBase: "http://x", apiKeyEnv: "", resolveModel: () => "m",
+    keyCommand: makeKeyCommand(["x"], { run: () => new Promise((r) => setTimeout(r, 30, "k")) }),
+    bridge: { ...bridge, callOpenRouter: async () => { sent++; return { text: "hi" }; } },
+  });
+  const late = /** @type {any} */ (await slow.ask({ prompt: "p", timeoutMs: 5 }));
+  assert.equal(late.errorKind, "timeout");
+  const ac = new AbortController();
+  ac.abort();
+  assert.equal(/** @type {any} */ (await slow.ask({ prompt: "p", signal: ac.signal })).errorKind, "timeout");
+  assert.equal(sent, 0);
 });

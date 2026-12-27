@@ -660,7 +660,7 @@
               "/path/to/bedrock-key"
             ]
           ],
-          "description": "Program and arguments that print a Bedrock API key, and nothing else, on stdout. Wins over apiKeyEnv. Run on the first Bedrock call and again, once per call, when Bedrock rejects the key with 401 or 403, so a short-term key can expire without a server restart. The key is kept in memory only. Read once at server start, so a change needs a restart. Threat model: the server runs this program with your user's rights and environment, without a shell and from your home directory, so anyone who can edit this config file can run code as you. Its output is sent to the Bedrock endpoint as the Bearer key; a failure shows its last stderr line, never its stdout."
+          "description": "Program and arguments that print a Bedrock API key, and nothing else, on stdout. Wins over apiKeyEnv. Run on the first Bedrock call and again, once per call, when Bedrock rejects the key with 401 or 403, so a short-term key can expire without a server restart. The key is kept in memory only. Read once at server start, so a change needs a restart. Threat model: the server runs this program with your user's rights and environment, without a shell and from your home directory, so anyone who can edit this config file can run code as you. Its output is sent to the Bedrock endpoint as the Bearer key; a failure shows only its exit code, never its output or arguments."
         },
         "region": {
           "type": "string",

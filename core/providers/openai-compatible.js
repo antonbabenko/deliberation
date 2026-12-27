@@ -76,17 +76,23 @@ function makeOpenAICompatibleProvider(opts) {
         : bridge.buildInitialTurns(req.developerInstructions, req.prompt, blocks);
       try {
         const timeoutMs = typeof req.timeoutMs === "number" && req.timeoutMs > 0 ? req.timeoutMs : defaultTimeoutMs;
-        const call = (/** @type {string|undefined} */ apiKey) => bridge.callOpenRouter({
-          apiBase, apiKey, model, preset,
-          messages: bridge.buildMessages(turns),
-          reasoningEffort: req.reasoningEffort, reasoningParam, temperature: req.temperature, maxTokens: req.maxTokens, label: PROVIDER_LABELS[name] || name,
+        const call = (/** @type {string|undefined} */ apiKey) => {
           // Fetching a key and a rejected first try spend the same limits as the answer.
-          timeoutMs: timeoutMs === undefined ? undefined : Math.max(1, timeoutMs - (Date.now() - started)),
-          hostBudgetRemainingMs: spendHostBudget(req.hostBudgetRemainingMs, Date.now() - started),signal:req.signal,
-        });
+          const spent = Date.now() - started;
+          if (req.signal?.aborted || (timeoutMs !== undefined && spent >= timeoutMs)) {
+            throw Object.assign(new Error(`${PROVIDER_LABELS[name] || name} timed out before the request was sent`), { code: "timeout" });
+          }
+          return bridge.callOpenRouter({
+            apiBase, apiKey, model, preset,
+            messages: bridge.buildMessages(turns),
+            reasoningEffort: req.reasoningEffort, reasoningParam, temperature: req.temperature, maxTokens: req.maxTokens, label: PROVIDER_LABELS[name] || name,
+            timeoutMs: timeoutMs === undefined ? undefined : timeoutMs - spent,
+            hostBudgetRemainingMs: spendHostBudget(req.hostBudgetRemainingMs, spent),signal:req.signal,
+          });
+        };
         const viaCommand = keyCommand && !req.apiKey ? keyCommand : undefined;
         const apiKey = viaCommand ? await viaCommand.get() : req.apiKey || (apiKeyEnv ? process.env[apiKeyEnv] : undefined);
-        const { text, usage, truncated } = await call(apiKey).catch(async (/** @type {any} */ e) => {
+        const { text, usage, truncated } = await Promise.resolve(apiKey).then(call).catch(async (/** @type {any} */ e) => {
           if (!viaCommand || !(e && (e.status === 401 || e.status === 403))) throw e;
           const fresh = await viaCommand.get(apiKey);
           if (fresh === apiKey) throw e;

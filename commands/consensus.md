@@ -224,7 +224,8 @@ in-memory `LoopState` for that `sessionId` may be gone, so recover by re-running
    - An opinion with `truncated: true` was cut off before its end, usually by the output limit.
      Its objections count, but it may have had more: say so on its line. A cut-off review with no
      objection arrives as ERRORED with `errorKind: "truncated"`; tell the user to raise `maxTokens`
-     on that model record (it applies to the next round, no restart).
+     on that model record. A running loop keeps the settings it started with, so the change applies
+     to the next `/consensus` run (no restart).
    - The reply may also carry `droppedProviders[]`: voices the circuit breaker removed
      after 2 consecutive failed rounds, so they are no longer dispatched (and no longer
      billed). Print them ONCE, on the round they first appear, and never list them among

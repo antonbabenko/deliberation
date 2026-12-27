@@ -266,7 +266,7 @@ function parseReview(text, truncated = false) {
   return { verdict: criticalIssues.length ? "REQUEST_CHANGES" : null, criticalIssues };
 }
 
-const TRUNCATED_NOTE = "answer cut off before its end, usually by the output limit; raise maxTokens on the model record";
+const TRUNCATED_NOTE = "answer cut off before its end, usually by the output limit; for a model record, raise its maxTokens";
 
 /**
  * A consensus vote from a cut-off review: it can object, not approve. One that raises an issue

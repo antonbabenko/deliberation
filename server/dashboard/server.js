@@ -138,7 +138,7 @@ function publicConfig(cfg, env) {
     /** @type {Record<string, any>} */ const out = {};
     for (const [k, x] of Object.entries(v)) {
       // Arguments of a key command can hold a secret: show the program only.
-      if (k === "apiKeyCommand" && Array.isArray(x)) out[k] = [x[0], ...(x.length > 1 ? [`(${x.length - 1} argument${x.length > 2 ? "s" : ""} hidden)`] : [])];
+      if (k === "apiKeyCommand" && Array.isArray(x)) out[k] = x.length > 1 ? [x[0], `(${x.length - 1} argument${x.length > 2 ? "s" : ""} hidden)`] : x;
       else out[k] = k === "apiKeyEnv" && typeof x === "string" ? { env: x, set: !!env[x] } : walk(x);
     }
     return out;
